@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+
+{% block title %}{{ app_name }} &middot; About{% endblock %}
+
+{% block content %}
+<section class="hero hero--compact">
+  <p class="eyebrow">Architecture</p>
+  <h1>One process, two surfaces.</h1>
+  <p class="lede">
+    The same FastAPI process serves the HTML pages and the JSON API, so there is no
+    second build step, no bundler, and no CORS configuration to maintain.
+  </p>
+</section>
+
+<section class="grid grid--single">
+  <article class="card">
+    <h2>Request flow</h2>
+    <ol class="steps">
+      <li><strong>Browser</strong> requests <code>/</code>.</li>
+      <li><strong>Pages router</strong> renders <code>app/templates/index.html</code> with Jinja2.</li>
+      <li><strong>Static assets</strong> are served from <code>app/static</code>.</li>
+      <li><strong>API router</strong> exposes JSON under <code>/api</code> for the interactive parts.</li>
+    </ol>
+  </article>
+
+  <article class="card">
+    <h2>Project layout</h2>
+    <pre class="code-block"><code>app/
+  main.py          # app factory, static mount, lifespan
+  config.py        # pydantic-settings configuration
+  schemas.py       # pydantic request/response models
+  store.py         # in-memory persistence (swap for a real DB)
+  routers/
+    pages.py       # HTML routes
+    api.py         # JSON routes
+  templates/       # Jinja2 templates
+  static/css|js/   # hand-written CSS and JS
+tests/             # pytest + httpx suite</code></pre>
+  </article>
+</section>
+{% endblock %}

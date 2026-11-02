@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+
+{% block title %}{{ app_name }} &middot; Overview{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <p class="eyebrow">FastAPI &middot; HTML &amp; CSS</p>
+  <h1>Ship an API and a real page from one service.</h1>
+  <p class="lede">
+    This page is server-rendered with Jinja2 and styled with hand-written CSS.
+    Everything below talks to the same FastAPI app through <code>/api</code>.
+  </p>
+  <div class="hero-actions">
+    <a class="button button--primary" href="/docs">Open API docs</a>
+    <a class="button button--ghost" href="/about">How it fits together</a>
+  </div>
+</section>
+
+<section class="grid">
+  <article class="card card--form">
+    <h2>Add a note</h2>
+    <p class="card-hint">Posts JSON to <code>/api/notes</code> and renders the result.</p>
+    <form id="note-form" class="note-form" autocomplete="off">
+      <label class="field">
+        <span class="field-label">Title</span>
+        <input type="text" name="title" id="note-title" maxlength="120" required placeholder="Something worth keeping" />
+      </label>
+      <label class="field">
+        <span class="field-label">Body</span>
+        <textarea name="body" id="note-body" rows="3" maxlength="2000" placeholder="Optional details"></textarea>
+      </label>
+      <div class="form-row">
+        <button type="submit" class="button button--primary">Save note</button>
+        <span id="form-status" class="form-status" role="status" aria-live="polite"></span>
+      </div>
+    </form>
+  </article>
+
+  <article class="card">
+    <h2>Notes</h2>
+    <p class="card-hint">Rendered server-side on load, kept in sync with the API.</p>
+    <ul id="note-list" class="note-list">
+      {% for note in notes %}
+      <li class="note" data-note-id="{{ note.id }}">
+        <div class="note-main">
+          <h3 class="note-title">{{ note.title }}</h3>
+          {% if note.body %}<p class="note-body">{{ note.body }}</p>{% endif %}
+          <time class="note-time" datetime="{{ note.created_at.isoformat() }}">
+            #{{ note.id }} &middot; {{ note.created_at.strftime('%d %b %Y, %H:%M') }}
+          </time>
+        </div>
+        <button type="button" class="note-delete" data-delete-id="{{ note.id }}" aria-label="Delete {{ note.title }}">&times;</button>
+      </li>
+      {% else %}
+      <li class="note-empty">No notes yet.</li>
+      {% endfor %}
+    </ul>
+  </article>
+</section>
+{% endblock %}
