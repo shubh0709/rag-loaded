@@ -5,6 +5,7 @@ from urllib.parse import quote
 
 import httpx
 from cryptography.fernet import InvalidToken
+from fastapi import HTTPException
 
 from app import connections, indexing, operations
 from app.database import connect
@@ -90,18 +91,37 @@ def _candidates(identity: Identity, query: str, cloud_ids: list[str] | None) -> 
     return sorted(fused.values(), key=lambda item: -item["fusion_score"])
 
 
-def _viewer_grants(identity: Identity) -> dict[str, bytes]:
+def _viewer_grant_rows(identity: Identity) -> list[tuple]:
     with connect() as conn, conn.cursor() as cur:
         tenant_context(cur, identity)
         cur.execute(
-            """SELECT cloud_id, access_cipher, access_expires_at FROM connections
+            """SELECT id, cloud_id, access_cipher, access_expires_at FROM connections
                WHERE tenant_id = %s AND user_id = %s AND product = 'confluence'
                AND grant_status = 'active'""",
             (identity.workspace_id, identity.user_id),
         )
-        rows = cur.fetchall()
+        return cur.fetchall()
+
+
+def _viewer_grants(identity: Identity) -> dict[str, bytes]:
+    rows = _viewer_grant_rows(identity)
     now = datetime.now(UTC)
-    return {cloud_id: encrypted for cloud_id, encrypted, expires_at in rows if expires_at > now}
+    expired = [connection_id for connection_id, _, _, expires_at in rows if expires_at <= now]
+    renewed = False
+    for connection_id in expired:
+        try:
+            connections.refresh(identity, connection_id)
+            renewed = True
+        except HTTPException:
+            continue
+    if renewed:
+        rows = _viewer_grant_rows(identity)
+        now = datetime.now(UTC)
+    return {
+        cloud_id: encrypted
+        for _, cloud_id, encrypted, expires_at in rows
+        if expires_at > now
+    }
 
 
 def has_viewer_grant(identity: Identity) -> bool:
