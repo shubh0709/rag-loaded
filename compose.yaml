@@ -22,9 +22,16 @@ services:
     environment: &app_env
       APP_ENV: development
       DEBUG: "false"
-      APP_SECRET_KEY: local-only-development-secret-key-000000
+      APP_SECRET_KEY: ${APP_SECRET_KEY:?Set APP_SECRET_KEY in .env}
+      ATLASSIAN_CLIENT_ID: ${ATLASSIAN_CLIENT_ID:-}
+      ATLASSIAN_CLIENT_SECRET: ${ATLASSIAN_CLIENT_SECRET:-}
+      ATLASSIAN_REDIRECT_URI: ${ATLASSIAN_REDIRECT_URI:-http://localhost:8000/api/connections/callback}
       DATABASE_URL: postgresql://rag_loaded:local_only_password@db:5432/rag_loaded
       APP_DATABASE_URL: postgresql://rag_app:local_app_password@db:5432/rag_loaded
+      LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
+      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+      LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-rag-loaded}
+      LANGSMITH_ENDPOINT: ${LANGSMITH_ENDPOINT:-https://api.smith.langchain.com}
     depends_on:
       db:
         condition: service_healthy
@@ -35,11 +42,21 @@ services:
     environment:
       APP_ENV: development
       DEBUG: "false"
-      APP_SECRET_KEY: local-only-development-secret-key-000000
+      APP_SECRET_KEY: ${APP_SECRET_KEY:?Set APP_SECRET_KEY in .env}
+      ATLASSIAN_CLIENT_ID: ${ATLASSIAN_CLIENT_ID:-}
+      ATLASSIAN_CLIENT_SECRET: ${ATLASSIAN_CLIENT_SECRET:-}
+      ATLASSIAN_REDIRECT_URI: ${ATLASSIAN_REDIRECT_URI:-http://localhost:8000/api/connections/callback}
+      DATABASE_URL: postgresql://rag_loaded:local_only_password@db:5432/rag_loaded
       APP_DATABASE_URL: postgresql://rag_app:local_app_password@db:5432/rag_loaded
       MODEL_API_URL: http://model-stub:8001/v1/chat/completions
       MODEL_API_KEY: local-stub-only
       MODEL_NAME: local-stub
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
+      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+      LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-rag-loaded}
+      LANGSMITH_ENDPOINT: ${LANGSMITH_ENDPOINT:-https://api.smith.langchain.com}
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -48,7 +65,7 @@ services:
       model-stub:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/ready', timeout=2)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/ready', timeout=2)"]
       interval: 5s
       timeout: 3s
       retries: 12
@@ -69,7 +86,7 @@ services:
     build: .
     command: ["uvicorn", "app.model_stub:app", "--host", "0.0.0.0", "--port", "8001", "--no-access-log"]
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=2)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health', timeout=2)"]
       interval: 5s
       timeout: 3s
       retries: 12

@@ -3,7 +3,7 @@ set -eu
 
 docker compose up -d --build --wait api worker
 docker compose exec -T api python -c "import urllib.request; assert urllib.request.urlopen('http://127.0.0.1:8000/api/ready').status == 200"
-docker compose exec -T api python -m scripts.chat_smoke
+docker compose exec -T -e OPENAI_API_KEY= -e OPENAI_MODEL= api python -m scripts.chat_smoke
 
 docker compose stop worker
 job_key="smoke-$(date +%s)-$$"

@@ -2,7 +2,7 @@
 
 ## Planned RAG platform
 
-The production Confluence RAG design is in [docs/architecture.md](docs/architecture.md), with [acceptance criteria](docs/spec.md), the [evaluation and metric contract](docs/evaluation-and-metrics.md), and [ordered delivery tickets](docs/tickets.md). The running application has account sessions, workspaces, isolated notes, and Atlassian Cloud connections. Import and RAG flows are later tickets.
+The production Confluence RAG design is in [docs/architecture.md](docs/architecture.md), with [acceptance criteria](docs/spec.md), the [evaluation and metric contract](docs/evaluation-and-metrics.md), and [ordered delivery tickets](docs/tickets.md). The running application supports Confluence connections, imports, and chat. In development, the browser gets its own workspace automatically; staging and production still require account sign-in.
 
 A small FastAPI service that serves **both** a JSON API and a server-rendered
 HTML/CSS frontend from a single process. No bundler, no SPA framework, no CORS
@@ -49,8 +49,9 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
-Set `DATABASE_URL` to a migrated local Postgres URL, or run `make up`, then open <http://127.0.0.1:8000/login>. Interactive API docs live at `/docs`
-(Swagger UI) and `/redoc`.
+Set `DATABASE_URL` to a migrated local Postgres URL, or run `make up`, then open <http://127.0.0.1:8000/>. The development home page creates a private workspace for that browser and shows **Connect Confluence**. Approve Atlassian access, choose your site, select spaces on **Connections**, start the import, and then use **Chat**. The browser workspace uses a seven-day session cookie; clearing it or letting it expire creates a new workspace. Interactive API docs live at `/docs` (Swagger UI) and `/redoc`.
+
+In development, open the **Data** tab at <http://127.0.0.1:8000/data> to browse every public Postgres table. Search table names, search row values across the selected table, filter visible columns, resize columns and rows, hover over clipped cells to read their full contents, and page through results. This read-only view is unavailable in staging and production.
 
 The app also installs itself as an editable package if you prefer:
 
@@ -66,8 +67,8 @@ rag-loaded          # console script equivalent to: uvicorn app.main:app
 
 | Method | Path              | Description                          |
 | ------ | ----------------- | ------------------------------------ |
-| GET    | `/`               | Workspace notes (sign-in required)   |
-| GET    | `/login`          | Account and workspace forms          |
+| GET    | `/`               | Confluence connection and chat entry point |
+| GET    | `/login`          | Account form in staging/production; redirects home in development |
 | GET    | `/connections`    | Confluence and Jira connection page  |
 | GET    | `/about`          | Architecture page                    |
 | GET    | `/static/*`       | CSS / JS / favicon assets            |
@@ -114,10 +115,30 @@ must use HTTPS. The site picker checks Atlassian's accessible resources and
 scopes again when the site is selected. See the [Atlassian 3LO guide](https://developer.atlassian.com/cloud/confluence/oauth-2-3lo-apps/).
 OAuth callback query strings and pending-selection handles are redacted from
 Uvicorn access logs; ingress logging must apply the same rule when configured.
+For `make up`, put `ATLASSIAN_CLIENT_ID` and `ATLASSIAN_CLIENT_SECRET` in `.env`;
+Compose passes them and the callback URI to the API and worker. Recreate the
+services after changing these values. Without them, the Connect Confluence
+button returns a configuration error.
 
 For a local browser regression with no Atlassian credentials, start
 `PYTHONPATH=. DATABASE_URL=... APP_DATABASE_URL=... python tests/fixtures/atlassian_server.py`
 and run `ATLASSIAN_FIXTURE_E2E=1 E2E_BASE_URL=http://127.0.0.1:8001 pytest -q tests/test_connections_e2e.py`.
+
+The Playwright browser suite covers the connection, import, chat, history, and
+disconnect journey using the local Atlassian fixture and model stub. Run it with
+Postgres available and migrations applied:
+
+```sh
+docker compose up -d db
+docker compose run --rm migrate
+docker compose stop worker
+npm ci
+npm run test:e2e
+```
+
+Playwright starts the fixture and model stub on ports 8001 and 8002. It uses
+installed Google Chrome; test results and traces are written to `test-results/`.
+Keep the worker stopped for this suite so fixture imports remain deterministic.
 
 Local Compose starts a deterministic OpenAI-compatible model stub at
 `model-stub:8001` inside its network. The API uses a local-only dummy key; no
@@ -127,6 +148,11 @@ and citation. The stub confirms the chat wiring only: it does not answer the
 question or count toward live-model quality and staging release gates. The
 staging manifest has no stub service, and staging/production configuration
 rejects the local stub model.
+
+To get real answers, set `OPENAI_API_KEY` and `OPENAI_MODEL` in `.env` (or inject
+them into the API service environment) and restart the API. The API sends chat
+completions to OpenAI when the key is present; this takes priority over the
+local Compose stub. Without the OpenAI key, Compose continues using the stub.
 
 ## Development
 

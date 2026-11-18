@@ -8,6 +8,10 @@ services:
       DATABASE_URL: ${DATABASE_URL:?Inject staging Postgres URL from secret manager}
       APP_DATABASE_URL: ${APP_DATABASE_URL:?Inject restricted application Postgres URL}
       APP_SECRET_KEY: ${APP_SECRET_KEY:?Inject staging secret from secret manager}
+      LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
+      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+      LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-rag-loaded}
+      LANGSMITH_ENDPOINT: ${LANGSMITH_ENDPOINT:-https://api.smith.langchain.com}
     restart: "no"
 
   api:
@@ -17,6 +21,12 @@ services:
       DEBUG: "false"
       APP_DATABASE_URL: ${APP_DATABASE_URL:?Inject restricted application Postgres URL}
       APP_SECRET_KEY: ${APP_SECRET_KEY:?Inject staging secret from secret manager}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
+      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+      LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-rag-loaded}
+      LANGSMITH_ENDPOINT: ${LANGSMITH_ENDPOINT:-https://api.smith.langchain.com}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -37,6 +47,10 @@ services:
       DEBUG: "false"
       DATABASE_URL: ${DATABASE_URL:?Inject staging Postgres URL from secret manager}
       APP_SECRET_KEY: ${APP_SECRET_KEY:?Inject staging secret from secret manager}
+      LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
+      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+      LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-rag-loaded}
+      LANGSMITH_ENDPOINT: ${LANGSMITH_ENDPOINT:-https://api.smith.langchain.com}
     depends_on:
       migrate:
         condition: service_completed_successfully
