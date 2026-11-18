@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{% block title %}{{ app_name }} &middot; Connections{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <p class="eyebrow">{{ identity.workspace_name }} · {{ identity.email }}</p>
+  <h1>Atlassian connections</h1>
+  <p class="lede">Connect your own Atlassian account to a Cloud site. Select the site after granting access.</p>
+  <div class="hero-actions">
+    <a class="button button--primary" href="/api/connections/confluence/start">Connect Confluence</a>
+    <a class="button button--ghost" href="/api/connections/jira/start">Connect Jira</a>
+  </div>
+</section>
+
+<section class="card" id="site-selection" hidden>
+  <h2>Select a site</h2>
+  <p>Choose the Atlassian site for this connection.</p>
+  <form id="site-selection-form">
+    <label class="field">Site<select name="cloud_id" id="cloud-id" required></select></label>
+    <button class="button button--primary" type="submit">Use site</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Your connections</h2>
+  <p id="connection-status" role="status" aria-live="polite"></p>
+  <ul id="connection-list" class="note-list"></ul>
+</section>
+{% if identity.role == 'owner' %}
+<section class="card" id="import-section">
+  <h2>Confluence import</h2>
+  <p>Select spaces and start one full import. Progress remains available if you leave this page.</p>
+  <form id="import-form">
+    <label class="field">Confluence site<select id="import-connection" required></select></label>
+    <fieldset id="import-spaces"><legend>Spaces</legend></fieldset>
+    <button class="button button--primary" type="submit">Start full import</button>
+  </form>
+  <p id="import-message" role="status" aria-live="polite"></p>
+  <ul id="import-runs" class="note-list"></ul>
+</section>
+<script src="{{ url_for('static', path='js/imports.js') }}" defer></script>
+{% endif %}
+<script src="{{ url_for('static', path='js/connections.js') }}" defer></script>
+{% endblock %}
