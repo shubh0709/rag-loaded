@@ -30,3 +30,6 @@ htmlcov/
 
 # Browser automation artifacts
 .playwright-mcp/
+node_modules/
+playwright-report/
+test-results/

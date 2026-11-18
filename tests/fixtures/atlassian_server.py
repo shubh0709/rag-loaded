@@ -14,7 +14,7 @@ os.environ.setdefault("ATLASSIAN_CLIENT_ID", "fixture-client")
 os.environ.setdefault("ATLASSIAN_CLIENT_SECRET", "fixture-secret")
 os.environ.setdefault("ATLASSIAN_REDIRECT_URI", "http://127.0.0.1:8001/api/connections/callback")
 
-from app import connections, imports  # noqa: E402
+from app import connections, imports, retrieval  # noqa: E402
 from app.main import app  # noqa: E402
 
 connections.AUTH_URL = "http://127.0.0.1:8001/fixture/authorize"
@@ -83,11 +83,14 @@ def upstream(request: httpx.Request) -> httpx.Response:
                 ]
             },
         )
+    if request.url.path.endswith("/pages/1"):
+        return httpx.Response(200, json={"id": "1", "status": "current"})
     raise AssertionError(request.url)
 
 
 connections.http_client = lambda: httpx.Client(transport=httpx.MockTransport(upstream))
 imports.http_client = lambda: httpx.Client(transport=httpx.MockTransport(upstream))
+retrieval.http_client = lambda: httpx.Client(transport=httpx.MockTransport(upstream))
 
 
 @app.post("/fixture/process-imports", include_in_schema=False)
