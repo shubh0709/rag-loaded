@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "destination": "/Users/shubhamsingh/Documents/cells/rag-loaded/.agents/skills",
+  "managed": {
+    "sdlc-orchestrator": "local/sdlc-orchestrator",
+    "ralph-loop": "local/ralph-loop",
+    "security-audit": "cloudflare/security-audit",
+    "grilling": "matt-pocock/grilling",
+    "grill-with-docs": "matt-pocock/grill-with-docs",
+    "domain-modeling": "matt-pocock/domain-modeling",
+    "to-spec": "matt-pocock/to-spec",
+    "to-tickets": "matt-pocock/to-tickets",
+    "codebase-design": "matt-pocock/codebase-design",
+    "tdd": "matt-pocock/tdd",
+    "diagnosing-bugs": "matt-pocock/diagnosing-bugs",
+    "context-engineering": "addy-osmani/context-engineering",
+    "source-driven-development": "addy-osmani/source-driven-development",
+    "incremental-implementation": "addy-osmani/incremental-implementation",
+    "browser-testing-with-devtools": "addy-osmani/browser-testing-with-devtools",
+    "code-review-and-quality": "addy-osmani/code-review-and-quality",
+    "create-verification-skill": "pstack/create-verification-skill",
+    "blast-radius": "pstack/blast-radius",
+    "principle-prove-it-works": "pstack/principle-prove-it-works",
+    "typescript-best-practices": "pstack/typescript-best-practices"
+  }
+}

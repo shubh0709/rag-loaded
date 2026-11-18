@@ -1,0 +1,9 @@
+{
+  "agent_command": ["codex", "exec", "--ephemeral", "--approve-for-me", "{prompt}"],
+  "max_iterations": 20,
+  "max_minutes": 180,
+  "iteration_timeout_seconds": 1500,
+  "max_same_failure": 3,
+  "allow_commit": false,
+  "require_clean_worktree": true
+}

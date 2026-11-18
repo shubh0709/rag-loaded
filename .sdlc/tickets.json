@@ -1,0 +1,100 @@
+{
+  "tickets": [
+    {
+      "id": "01", "title": "Production foundation", "priority": 10, "status": "done", "depends_on": [],
+      "acceptance_criteria": ["Pinned API/worker image runs in Compose and production-shaped staging", "Postgres migration and durable job table exist", "Health/readiness, secrets validation, CI, and rollback instructions exist"],
+      "verification": ["Local stack boots and migrates", "Worker restart test proves job durability"],
+      "verification_evidence": ["2026-11-02: make smoke passed in Docker Desktop; migration and /api/ready succeeded, probe job 49e88711-61de-4831-8763-ddd7f70fecc3 remained pending while worker stopped and completed after restart.", "2026-11-02: pytest 9 passed; ruff check and format check passed; docker compose config and git diff --check passed."]
+    },
+    {
+      "id": "02", "title": "Identity and tenant isolation", "priority": 20, "status": "done", "depends_on": ["01"],
+      "acceptance_criteria": ["Users have authenticated sessions, workspace membership, and roles", "All requests and records are tenant scoped", "Two tenants cannot read or write each other's data"],
+      "verification": ["Two-tenant Postgres integration test", "Browser login/workspace flow"],
+      "verification_evidence": [
+        "2026-11-02: pytest with DATABASE_URL and APP_DATABASE_URL passed 12 tests; two-tenant HTTP test covered membership, roles, session logout, workspace selection and cross-tenant note read/delete denial; direct rag_app Postgres test denied cross-tenant note read/update/insert and job read.",
+        "2026-11-02: Playwright browser created Browser Alpha, showed owner workspace page, signed out and signed back in with zero console warnings/errors; live-server E2E login/workspace regression passed against development mode.",
+        "2026-11-02: Fresh disposable Postgres database migrated to schema version 2 with rag_app role; running Compose API had no DATABASE_URL and connected as rag_app; make smoke passed migration, readiness and durable worker restart; ruff check, format check and git diff --check passed."
+      ]
+    },
+    {
+      "id": "03", "title": "Atlassian connection UI and OAuth", "priority": 30, "status": "done", "depends_on": ["02"],
+      "acceptance_criteria": ["Confluence and Jira 3LO connections can be created/disconnected", "Site selection and encrypted refresh work", "Invalid state, site, or scopes cannot create a connection"],
+      "verification": ["OAuth callback fixture covers success and rejection", "Connections browser flow"],
+      "verification_evidence": [
+        "2026-11-02: Postgres-backed OAuth fixture passed: Confluence and Jira grants created and disconnected; explicit site selection, wrong state and replay, wrong site, missing or revoked scopes, expired grant, cross-user denial and rag_app tenant RLS verified; ciphertext stored without plaintext refresh tokens and rotated on refresh, including invalid-grant state.",
+        "2026-11-02: Playwright browser on local Atlassian fixture connected Confluence to Site B and Jira to Site A, displayed active grants, and disconnected Confluence; zero console warnings/errors. Live-server regression tests/test_connections_e2e.py passed (1 test). Uvicorn runtime access logs omitted OAuth callback query values and redacted pending-selection handles.",
+        "2026-11-02: Relevant suite passed 14 tests; ruff check and format check passed for app and connection fixtures; git diff --check passed. make up rebuilt one application image, migration finished at schema version 3 with oauth_attempts and connections tables, API and worker healthy, /api/ready returned ready."
+      ]
+    },
+    {
+      "id": "04", "title": "Full Confluence import", "priority": 40, "status": "done", "depends_on": ["03"],
+      "acceptance_criteria": ["Owner selects spaces and starts one asynchronous full import", "Cursor pagination, progress, retry, cancellation, and 429 backoff work", "Worker restart resumes idempotently"],
+      "verification": ["Paginated and rate-limited fixture integration test", "Browser progress flow"],
+      "verification_evidence": [
+        "2026-11-02: Postgres integration test verified owner space selection, one active asynchronous run, tenant/member authorization, Link cursor pagination, durable page counts, 429 Retry-After scheduling, cancellation, partial page failure, retry, and unique page storage across repeated imports. A deliberately expired worker lease was reclaimed; the stale attempt could not update the run. Connection disconnect closed its queued job.",
+        "2026-11-02: Browser fixture showed Engineering space selection, queued progress, then completed with one page imported and zero failures; no console warnings or errors during the flow. Live fixture E2E import and connection regressions passed (2 tests).",
+        "2026-11-02: Full Postgres-backed suite passed 15 tests (3 fixture-dependent skips); Ruff check, format check, and git diff --check passed. make up rebuilt the shared API/worker image and applied schema version 4; make smoke passed migration, readiness, and durable worker restart."
+      ]
+    },
+    {
+      "id": "05", "title": "Normalize, chunk, and index", "priority": 50, "status": "done", "depends_on": ["04"],
+      "acceptance_criteria": ["Pages normalize to structured text", "Versioned chunks retain source offsets and headings", "FTS and pgvector index only active versions"],
+      "verification": ["Parser/chunk provenance fixture", "Postgres atomic version switch test"],
+      "verification_evidence": [
+        "2026-11-02: Parser fixtures verified headings, paragraphs, lists, table rows, code, source offsets in normalized text, 500-word bounded chunks, sparse heading levels, and script/style exclusion; the first fixture failed red before app.indexing existed.",
+        "2026-11-02: Clean Postgres schema v5 migration passed; version-switch test observed old chunks from another transaction until commit, then only version 2 active with 384-dimensional vector, FTS hit, heading path and offsets; GIN and HNSW partial indexes both predicate on active. Import fixture verified indexed pages and idempotent repeat.",
+        "2026-11-02: Full Postgres-backed suite passed 19 tests (3 fixture-dependent skips); focused indexing/import suite passed 5 after final parser change; Ruff check/format and git diff --check passed. Rebuilt Compose API/worker passed make smoke migration, readiness and durable restart."
+      ]
+    },
+    {
+      "id": "06", "title": "Incremental sync and removal", "priority": 60, "status": "done", "depends_on": ["05"],
+      "acceptance_criteria": ["Edits, deletes, moves, and restrictions reconcile", "Revoked connections quarantine content", "Removed content is not retrievable"],
+      "verification": ["Edit/delete/restriction/revocation integration fixture"], "verification_evidence": [
+        "2026-11-02: Postgres fixture tests/test_sync_reconciliation.py passed: completed scans atomically replaced edited text, updated moved page space, tombstoned and physically removed deleted/restricted pages and their chunks; partial scans preserved valid pages; due schedule queued and completed a repeat scan without duplicate active chunks; revoked refresh and Confluence 403 quarantined all active chunks; valid refresh plus rescan reactivated only current pages.",
+        "2026-11-02: Full Postgres suite passed 20 tests (3 fixture-dependent skips); live-server import E2E passed; Ruff check and format check passed for app and fixture; git diff --check passed. Fresh disposable database migrated through schema version 6 with removed_pages, sync_schedules, and due index; rebuilt shared API/worker image started healthy."
+      ]
+    },
+    {
+      "id": "07", "title": "Viewer-safe hybrid retrieval", "priority": 70, "status": "done", "depends_on": ["05", "03"],
+      "acceptance_criteria": ["Tenant-filtered FTS/vector search fuses and reranks", "Viewer grant checks every page before reranking", "Permission failure excludes text from model inputs"],
+      "verification": ["Two-viewer fixture captures reranker input", "Recall@10 and latency report"], "verification_evidence": [
+        "2026-11-02: tests/test_retrieval.py passed against local Postgres: tenant and source filtered FTS plus pgvector candidates fuse with RRF; a vector-only page reached retrieval; live viewer page checks preceded captured reranker input. Denied pages, upstream 503, invalid grant, and unrelated tenant yielded no unauthorized text.",
+        "2026-11-02: .sdlc/retrieval-report-07.md records fixture Recall@10 2/2 and API latencies 26.6 ms and 19.3 ms. Full Postgres suite: 21 passed, 3 fixture-dependent skips; Ruff and git diff --check passed."
+      ]
+    },
+    {
+      "id": "08", "title": "Chat and context page", "priority": 80, "status": "done", "depends_on": ["07"],
+      "acceptance_criteria": ["Chat displays conversation, status, citations, and abstention", "History/evidence obey token budgets", "Provider timeouts and missing permissions fail safely"],
+      "verification": ["Browser flow and captured model request prove ACL/citations", "Held-out answer evaluation"], "verification_evidence": [
+        "2026-11-02: tests/test_retrieval.py captured two viewer-scoped model contexts against local Postgres: viewer B's request contained only page 101; denied pages 102/103 never entered context. Citation links, viewer-owned history, upstream failure, grant revocation, and tombstoned-source history were verified. The model adapter request and 8-second read/2-second connect timeouts were captured in tests/test_chat.py.",
+        "2026-11-02: Playwright browser flows on the running app showed abstention and, with a synthetic model fixture, a cited answer and persisted conversation reload; .sdlc/chat-browser.png captures the cited state. Browser console had zero warnings/errors; chat requests returned HTTP 200.",
+        "2026-11-02: tests/fixtures/chat_heldout.json ran five synthetic held-out answer-contract cases covering valid citation, invented citation, uncited claim, malformed citation, and revocation during generation; all passed. Provider timeout also returned a safe status. This does not measure real model answer quality because no model endpoint/key is configured; ticket 09 retains the release evaluation gates.",
+        "2026-11-02: Full local Postgres suite passed 29 tests with 3 fixture-dependent skips after pausing the competing Compose worker; Ruff and git diff --check passed. Rebuilt Compose API and worker became healthy on migration 8."
+      ]
+    },
+    {
+      "id": "09", "title": "Quality harness and experiments", "priority": 90, "status": "done", "depends_on": ["08"],
+      "acceptance_criteria": ["Versioned dataset and pipeline variants reproduce", "Quality/security gates report by slice", "CI rejects a real regression"],
+      "verification": ["Held-out evaluation run", "Known-regression gate test"], "verification_evidence": [
+        "2026-11-02: .sdlc/quality-report-09.json records the SHA-256-pinned synthetic held-out dataset and baseline-v1/rerank-v1 variants on six fixed cases; both passed exact page/span Recall@10, abstention, citation, fact, and zero ACL-leak gates with tagged-slice metrics. This is a deterministic regression set, not calibrated pilot release evidence.",
+        "2026-11-02: tests/test_quality.py verified a permission-check mutation makes restricted page text enter the real rerank path, sets the ACL leak count to 1, and makes the same CLI used by CI return exit code 1; removing a required security slice is rejected. CI uploads the JSON report and reruns Postgres-backed security tests after smoke.",
+        "2026-11-02: Focused quality/chat suite passed 12 tests; full Postgres-backed suite passed 32 tests with 3 fixture-dependent skips; Ruff check and format check passed for app/tests/scripts; git diff --check passed. Local worker was restarted after the database test run."
+      ]
+    },
+    {
+      "id": "09A", "title": "Local model stub and chat smoke", "priority": 95, "status": "done", "depends_on": ["08", "09"],
+      "acceptance_criteria": ["Local Compose runs a model-compatible stub with no external credentials", "A chat request over authorized synthetic evidence produces a clearly labeled cited stub answer", "Stub mode cannot be enabled by the staging deployment manifest"],
+      "verification": ["Provider adapter integration test against the local stub", "Compose smoke exercises the stub and checks the answer label and citation"],
+      "verification_evidence": [
+        "2026-11-02: Red-green provider integration test in tests/test_local_model_stub.py first failed because app.model_stub did not exist, then passed over real loopback HTTP through app.chat.generate and /api/chat; the answer was labeled LOCAL STUB ANSWER and cited synthetic page 101 as [S1]. Staging and production stub configuration rejection tests passed.",
+        "2026-11-02: sh scripts/smoke.sh passed with local Compose model-stub healthy, an authenticated synthetic chat request returning the labeled [S1] citation, API readiness, migrations, and durable worker job. The fixture supplies an authorized page and does not validate live Atlassian grants or model quality.",
+        "2026-11-02: Rendered deploy/staging.compose.yaml with dummy required values; it contained only api, migrate, and worker, with no stub service or model stub settings. Full local Postgres-backed pytest suite passed 38 tests with 3 fixture-dependent skips; Ruff check/format and git diff --check passed. Live model quality and staging release gates remain ticket 10."
+      ]
+    },
+    {
+      "id": "10", "title": "Production operations", "priority": 100, "status": "pending", "depends_on": ["01", "02", "03", "04", "05", "06", "07", "08", "09", "09A"],
+      "acceptance_criteria": ["Traces, dashboards, alerts, and cost caps cover the path", "Backup/restore, canary, and rollback have executable runbooks", "A1–A7 evidence and release risks are explicit"],
+      "verification": ["Load and restore rehearsal", "Staging smoke and rollback record", "Acceptance evidence report"], "verification_evidence": []
+    }
+  ]
+}
