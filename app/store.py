@@ -1,42 +1,41 @@
-"""In-memory note store used by the demo API.
+"""Tenant-scoped note repository."""
 
-Swapping this for a real database is the intended next step: keep the same
-function signatures and the routers/API contract stay untouched.
-"""
-
-from threading import Lock
-
+from app.database import connect
+from app.identity import Identity, tenant_context
 from app.schemas import Note, NoteCreate
 
-_lock = Lock()
-_notes: dict[int, Note] = {}
-_next_id = 1
+
+def list_notes(identity: Identity) -> list[Note]:
+    with connect() as conn, conn.cursor() as cur:
+        tenant_context(cur, identity)
+        cur.execute(
+            "SELECT id, title, body, created_at FROM notes ORDER BY created_at DESC LIMIT 100"
+        )
+        return [Note(id=r[0], title=r[1], body=r[2], created_at=r[3]) for r in cur.fetchall()]
 
 
-def list_notes() -> list[Note]:
-    with _lock:
-        return sorted(_notes.values(), key=lambda note: note.id)
+def get_note(identity: Identity, note_id: int) -> Note | None:
+    with connect() as conn, conn.cursor() as cur:
+        tenant_context(cur, identity)
+        cur.execute("SELECT id, title, body, created_at FROM notes WHERE id = %s", (note_id,))
+        row = cur.fetchone()
+        return Note(id=row[0], title=row[1], body=row[2], created_at=row[3]) if row else None
 
 
-def get_note(note_id: int) -> Note | None:
-    with _lock:
-        return _notes.get(note_id)
+def create_note(identity: Identity, payload: NoteCreate) -> Note:
+    with connect() as conn, conn.cursor() as cur:
+        tenant_context(cur, identity)
+        cur.execute(
+            """INSERT INTO notes (tenant_id, title, body) VALUES (%s, %s, %s)
+               RETURNING id, title, body, created_at""",
+            (identity.workspace_id, payload.title, payload.body),
+        )
+        row = cur.fetchone()
+        return Note(id=row[0], title=row[1], body=row[2], created_at=row[3])
 
 
-def create_note(payload: NoteCreate) -> Note:
-    global _next_id
-    with _lock:
-        note = Note.new(_next_id, payload)
-        _notes[_next_id] = note
-        _next_id += 1
-        return note
-
-
-def delete_note(note_id: int) -> bool:
-    with _lock:
-        return _notes.pop(note_id, None) is not None
-
-
-def count_notes() -> int:
-    with _lock:
-        return len(_notes)
+def delete_note(identity: Identity, note_id: int) -> bool:
+    with connect() as conn, conn.cursor() as cur:
+        tenant_context(cur, identity)
+        cur.execute("DELETE FROM notes WHERE id = %s", (note_id,))
+        return cur.rowcount == 1

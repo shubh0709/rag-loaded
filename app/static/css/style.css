@@ -64,6 +64,15 @@ body {
   margin-inline: auto;
 }
 
+.chat-layout { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 3fr); gap: 1.5rem; }
+.chat-turns { list-style: none; padding: 0; margin: 1rem 0 2rem; }
+.chat-turn { border-top: 1px solid var(--border); padding: 1rem 0; overflow-wrap: anywhere; }
+.chat-question { font-weight: 700; }
+.chat-sources { padding-left: 1.25rem; }
+.chat-history-button { display: block; width: 100%; padding: .65rem; border: 0; background: transparent; color: var(--text); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.chat-history-button:hover, .chat-history-button:focus-visible { background: var(--bg-muted); }
+@media (max-width: 700px) { .chat-layout { grid-template-columns: 1fr; } }
+
 main.shell {
   flex: 1;
   padding-block: 3rem 4rem;
@@ -261,6 +270,9 @@ main.shell {
 }
 
 input[type="text"],
+input[type="email"],
+input[type="password"],
+select,
 textarea {
   width: 100%;
   padding: 0.62rem 0.75rem;
@@ -275,6 +287,9 @@ textarea {
 }
 
 input[type="text"]:focus-visible,
+input[type="email"]:focus-visible,
+input[type="password"]:focus-visible,
+select:focus-visible,
 textarea:focus-visible {
   outline: none;
   border-color: var(--accent);

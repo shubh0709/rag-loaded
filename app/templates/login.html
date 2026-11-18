@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Sign in · {{ app_name }}{% endblock %}
+{% block content %}
+<section class="hero hero--compact">
+  <h1>Sign in to a workspace</h1>
+  <p class="lede">Create an account and workspace, or sign in to one you belong to.</p>
+</section>
+<section class="grid">
+  <form id="login-form" class="card note-form">
+    <h2>Sign in</h2>
+    <label class="field">Email<input type="email" name="email" required autocomplete="email"></label>
+    <label class="field">Password<input type="password" name="password" required autocomplete="current-password"></label>
+    <button class="button button--primary">Sign in</button>
+    <p class="form-status" role="status"></p>
+  </form>
+  <form id="register-form" class="card note-form">
+    <h2>Create workspace</h2>
+    <label class="field">Workspace name<input type="text" name="workspace_name" required maxlength="120"></label>
+    <label class="field">Email<input type="email" name="email" required autocomplete="email"></label>
+    <label class="field">Password<input type="password" name="password" required minlength="12" autocomplete="new-password"></label>
+    <button class="button button--primary">Create workspace</button>
+    <p class="form-status" role="status"></p>
+  </form>
+</section>
+{% endblock %}

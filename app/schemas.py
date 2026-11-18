@@ -31,4 +31,3 @@ class HealthResponse(BaseModel):
     status: str
     app: str
     environment: str
-    notes_count: int

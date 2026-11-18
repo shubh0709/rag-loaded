@@ -4,6 +4,7 @@
 
 {% block content %}
 <section class="hero">
+  <p class="eyebrow">{{ identity.workspace_name }} · {{ identity.role }}</p>
   <p class="eyebrow">FastAPI &middot; HTML &amp; CSS</p>
   <h1>Ship an API and a real page from one service.</h1>
   <p class="lede">
@@ -12,8 +13,22 @@
   </p>
   <div class="hero-actions">
     <a class="button button--primary" href="/docs">Open API docs</a>
-    <a class="button button--ghost" href="/about">How it fits together</a>
+    <button id="logout" class="button button--ghost" type="button">Sign out</button>
   </div>
+</section>
+
+<section class="card" aria-label="Workspace access">
+  <h2>Workspace access</h2>
+  <p>Signed in as {{ identity.email }}. Active workspace: {{ identity.workspace_name }} ({{ identity.role }}).</p>
+  <label class="field">Switch workspace<select id="workspace-select" aria-label="Switch workspace"></select></label>
+  {% if identity.role == "owner" %}
+  <form id="member-form" class="note-form">
+    <label class="field">Member email<input type="email" name="email" required></label>
+    <label class="field">Role<select name="role"><option value="member">Member</option><option value="owner">Owner</option></select></label>
+    <button class="button button--ghost">Add existing account</button>
+    <p class="form-status" role="status"></p>
+  </form>
+  {% endif %}
 </section>
 
 <section class="grid">

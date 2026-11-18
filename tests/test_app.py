@@ -1,15 +1,25 @@
+import os
+from uuid import uuid4
+
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
 
 
-def test_index_renders_html() -> None:
+def test_index_redirects_to_login() -> None:
     with TestClient(app) as client:
-        response = client.get("/")
+        response = client.get("/", follow_redirects=False)
 
+    assert response.status_code == 303
+    assert response.headers["location"] == "/login"
+
+
+def test_login_page_renders() -> None:
+    with TestClient(app) as client:
+        response = client.get("/login")
     assert response.status_code == 200
-    assert "text/html" in response.headers["content-type"]
-    assert "rag-loaded" in response.text
+    assert "Create workspace" in response.text
 
 
 def test_about_page_renders() -> None:
@@ -38,8 +48,17 @@ def test_health_endpoint() -> None:
     assert payload["app"] == "rag-loaded"
 
 
+@pytest.mark.skipif(not os.getenv("DATABASE_URL"), reason="Postgres integration")
 def test_notes_crud_roundtrip() -> None:
     with TestClient(app) as client:
+        client.post(
+            "/api/register",
+            json={
+                "email": f"note-{uuid4().hex}@example.test",
+                "password": "long-password-a",
+                "workspace_name": "Test",
+            },
+        )
         created = client.post("/api/notes", json={"title": "Test note", "body": "hello"})
         assert created.status_code == 201
         note = created.json()
@@ -59,16 +78,34 @@ def test_notes_crud_roundtrip() -> None:
         assert client.get(f"/api/notes/{note['id']}").status_code == 404
 
 
+@pytest.mark.skipif(not os.getenv("DATABASE_URL"), reason="Postgres integration")
 def test_missing_note_returns_404() -> None:
     with TestClient(app) as client:
+        client.post(
+            "/api/register",
+            json={
+                "email": f"missing-{uuid4().hex}@example.test",
+                "password": "long-password-a",
+                "workspace_name": "Test",
+            },
+        )
         response = client.get("/api/notes/99999")
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Note not found"
 
 
+@pytest.mark.skipif(not os.getenv("DATABASE_URL"), reason="Postgres integration")
 def test_note_creation_validates_payload() -> None:
     with TestClient(app) as client:
+        client.post(
+            "/api/register",
+            json={
+                "email": f"validate-{uuid4().hex}@example.test",
+                "password": "long-password-a",
+                "workspace_name": "Test",
+            },
+        )
         response = client.post("/api/notes", json={"title": ""})
 
     assert response.status_code == 422

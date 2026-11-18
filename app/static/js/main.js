@@ -8,7 +8,7 @@ async function refreshHealth() {
     const response = await fetch(`${API}/health`, { headers: { Accept: "application/json" } });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
-    healthBadge.textContent = `${data.status} · ${data.notes_count} notes`;
+    healthBadge.textContent = data.status;
     healthBadge.className = "badge badge--ok";
   } catch (error) {
     healthBadge.textContent = "offline";
@@ -130,3 +130,49 @@ if (noteForm && noteList) {
 }
 
 refreshHealth();
+
+for (const [formId, endpoint] of [["login-form", "login"], ["register-form", "register"]]) {
+  const form = document.getElementById(formId);
+  if (!form) continue;
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const status = form.querySelector('[role="status"]');
+    const payload = Object.fromEntries(new FormData(form));
+    const response = await fetch(`${API}/${endpoint}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+    });
+    if (response.ok) window.location.assign("/");
+    else status.textContent = (await response.json()).detail ?? "Could not sign in";
+  });
+}
+
+document.getElementById("logout")?.addEventListener("click", async () => {
+  await fetch(`${API}/logout`, { method: "POST", headers: { "Content-Type": "application/json" } });
+  window.location.assign("/login");
+});
+
+const workspaceSelect = document.getElementById("workspace-select");
+if (workspaceSelect) {
+  fetch(`${API}/me`).then((r) => r.json()).then((me) => {
+    for (const workspace of me.workspaces) {
+      const option = new Option(`${workspace.name} (${workspace.role})`, workspace.id);
+      workspaceSelect.add(option);
+    }
+    workspaceSelect.value = me.workspace_id;
+  });
+  workspaceSelect.addEventListener("change", async () => {
+    const response = await fetch(`${API}/workspaces/${workspaceSelect.value}/select`, { method: "POST" });
+    if (response.ok) window.location.reload();
+  });
+}
+
+const memberForm = document.getElementById("member-form");
+memberForm?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const response = await fetch(`${API}/members`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(Object.fromEntries(new FormData(memberForm))),
+  });
+  const status = memberForm.querySelector('[role="status"]');
+  status.textContent = response.ok ? "Member added." : (await response.json()).detail;
+});
