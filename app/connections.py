@@ -106,6 +106,10 @@ def _exchange(form: dict) -> dict:
             )
             response.raise_for_status()
             return response.json()
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 400:
+                raise HTTPException(400, "Atlassian grant rejected") from exc
+            raise HTTPException(502, "Atlassian token exchange failed") from exc
         except (httpx.HTTPError, ValueError) as exc:
             raise HTTPException(502, "Atlassian token exchange failed") from exc
 
@@ -390,7 +394,16 @@ def refresh(identity: Identity, connection_id: UUID) -> dict:
             )
             if not site:
                 raise HTTPException(400, "Site or scopes no longer granted")
-        except HTTPException:
+        except HTTPException as exc:
+            if exc.status_code >= 500:
+                if rotated:
+                    cur.execute(
+                        """UPDATE connections SET access_cipher = %s, refresh_cipher = %s,
+                             access_expires_at = %s WHERE id = %s""",
+                        (*rotated, connection_id),
+                    )
+                    conn.commit()
+                raise
             if rotated:
                 cur.execute(
                     """UPDATE connections SET access_cipher = %s, refresh_cipher = %s,
