@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+
+{% block title %}Chat &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <p class="eyebrow">{{ identity.workspace_name }} · {{ identity.email }}</p>
+  <h1>Ask your Confluence pages</h1>
+  <p class="lede">Answers cite pages you can currently access. Connect your Confluence account to ask questions.</p>
+</section>
+<div class="chat-layout">
+  <aside class="card" aria-label="Conversation history">
+    <h2>Conversations</h2>
+    <button class="button button--ghost" id="new-chat" type="button">New conversation</button>
+    <ul id="conversation-list" class="note-list"></ul>
+  </aside>
+  <section class="card" aria-label="Chat">
+    <h2>Conversation</h2>
+    <ol id="chat-turns" class="chat-turns" aria-live="polite"></ol>
+    <form id="chat-form" class="note-form">
+      <label class="field" for="chat-question">Question</label>
+      <textarea id="chat-question" name="question" rows="3" maxlength="1000" required></textarea>
+      <div class="form-row">
+        <button class="button button--primary" type="submit">Ask</button>
+        <span id="chat-status" class="form-status" role="status" aria-live="polite"></span>
+      </div>
+    </form>
+  </section>
+</div>
+<script src="{{ url_for('static', path='js/chat.js') }}" defer></script>
+{% endblock %}
