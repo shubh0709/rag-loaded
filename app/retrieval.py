@@ -33,7 +33,8 @@ def rerank(query: str, candidates: list[dict]) -> list[dict]:
 
 
 def _candidates(identity: Identity, query: str, cloud_ids: list[str] | None) -> list[dict]:
-    vector = indexing.embed(query)
+    with operations.span("query_embedding", input_chars=len(query)):
+        vector = indexing.embed(query)
     where = """c.active AND v.active AND c.tenant_id = %s AND v.tenant_id = %s
         AND s.tenant_id = %s AND s.product = 'confluence' AND s.grant_status = 'active'
         AND NOT EXISTS (SELECT 1 FROM removed_pages r WHERE r.tenant_id = c.tenant_id
@@ -51,21 +52,24 @@ def _candidates(identity: Identity, query: str, cloud_ids: list[str] | None) -> 
             AND p.connection_id = v.connection_id AND p.page_id = v.page_id"""
     with connect() as conn, conn.cursor() as cur:
         tenant_context(cur, identity)
-        cur.execute(
-            f"SELECT {columns} {join} WHERE {where} "
-            "AND c.search_vector @@ plainto_tsquery('english', %s) "
-            "ORDER BY ts_rank_cd(c.search_vector, plainto_tsquery('english', %s)) DESC, c.id "
-            "LIMIT %s",
-            (*params, query, query, CANDIDATE_LIMIT),
-        )
-        lexical = cur.fetchall()
-        cur.execute(
-            f"SELECT {columns} {join} WHERE {where} "
-            "AND c.embedding_model = %s "
-            "ORDER BY c.embedding <=> %s::vector, c.id LIMIT %s",
-            (*params, indexing.EMBEDDING_MODEL, vector, CANDIDATE_LIMIT),
-        )
-        semantic = cur.fetchall()
+        with operations.span("lexical_search", candidate_limit=CANDIDATE_LIMIT):
+            cur.execute(
+                f"SELECT {columns} {join} WHERE {where} "
+                "AND c.search_vector @@ plainto_tsquery('english', %s) "
+                "ORDER BY ts_rank_cd(c.search_vector, plainto_tsquery('english', %s)) DESC, c.id "
+                "LIMIT %s",
+                (*params, query, query, CANDIDATE_LIMIT),
+            )
+            lexical = cur.fetchall()
+        with operations.span("vector_search", candidate_limit=CANDIDATE_LIMIT):
+            cur.execute(
+                f"SELECT {columns} {join} WHERE {where} "
+                "AND c.embedding_model = %s "
+                "ORDER BY c.embedding <=> %s::vector, c.id LIMIT %s",
+                (*params, indexing.EMBEDDING_MODEL, vector, CANDIDATE_LIMIT),
+            )
+            semantic = cur.fetchall()
+    operations.event("candidate_result", lexical=len(lexical), semantic=len(semantic))
 
     fused: dict = {}
     for branch in (lexical, semantic):
@@ -169,7 +173,8 @@ def _can_view(cloud_id: str, page_id: str, token: str) -> bool:
     )
     try:
         with http_client() as client:
-            response = client.get(url, headers={"Authorization": f"Bearer {token}"})
+            with operations.span("atlassian_permission_http"):
+                response = client.get(url, headers={"Authorization": f"Bearer {token}"})
         if response.status_code != 200:
             return False
         page = response.json()

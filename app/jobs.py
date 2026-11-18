@@ -111,8 +111,14 @@ def worker() -> None:
         job_id, attempt, kind = claimed
         token = operations.trace_id.set(operations.new_trace_id())
         try:
-            operations.event("job_claimed", job_id=str(job_id), kind=kind, attempt=attempt)
-            with operations.span("job_process"):
+            with operations.span(
+                "job_process",
+                run_id=operations.trace_id.get(),
+                job_id=str(job_id),
+                kind=kind,
+                attempt=attempt,
+            ):
+                operations.event("job_claimed", job_id=str(job_id), kind=kind, attempt=attempt)
                 if kind == "probe":
                     finish(job_id, attempt)
                 else:

@@ -42,6 +42,8 @@ def test_model_request_cap_fails_before_provider_call(monkeypatch):
             model_api_url="https://model.example.test",
             model_api_key="secret",
             model_name="test",
+            openai_api_key=None,
+            openai_model=None,
             model_context_tokens=2048,
             model_request_token_cap=100,
         ),

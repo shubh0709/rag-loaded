@@ -13,6 +13,7 @@ import httpx
 from cryptography.fernet import Fernet
 from fastapi import HTTPException
 
+from app import operations
 from app.config import get_settings
 from app.database import connect
 from app.identity import Identity, tenant_context, token_hash
@@ -94,39 +95,42 @@ def _token_pair(payload: dict) -> tuple[bytes, bytes, datetime]:
 
 def _exchange(form: dict) -> dict:
     settings = oauth_settings()
-    with http_client() as client:
-        try:
-            response = client.post(
-                TOKEN_URL,
-                json={
-                    **form,
-                    "client_id": settings.atlassian_client_id,
-                    "client_secret": settings.atlassian_client_secret,
-                },
-            )
-            response.raise_for_status()
-            return response.json()
-        except httpx.HTTPStatusError as exc:
-            if exc.response.status_code == 400:
-                raise HTTPException(400, "Atlassian grant rejected") from exc
-            raise HTTPException(502, "Atlassian token exchange failed") from exc
-        except (httpx.HTTPError, ValueError) as exc:
-            raise HTTPException(502, "Atlassian token exchange failed") from exc
+    grant_type = "refresh" if form.get("grant_type") == "refresh_token" else "authorization"
+    with operations.span("atlassian_oauth_exchange", grant_type=grant_type):
+        with http_client() as client:
+            try:
+                response = client.post(
+                    TOKEN_URL,
+                    json={
+                        **form,
+                        "client_id": settings.atlassian_client_id,
+                        "client_secret": settings.atlassian_client_secret,
+                    },
+                )
+                response.raise_for_status()
+                return response.json()
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code == 400:
+                    raise HTTPException(400, "Atlassian grant rejected") from exc
+                raise HTTPException(502, "Atlassian token exchange failed") from exc
+            except (httpx.HTTPError, ValueError) as exc:
+                raise HTTPException(502, "Atlassian token exchange failed") from exc
 
 
 def _resources(access_token: str) -> list[dict]:
-    with http_client() as client:
-        try:
-            response = client.get(
-                RESOURCES_URL, headers={"Authorization": f"Bearer {access_token}"}
-            )
-            response.raise_for_status()
-            resources = response.json()
-            if not isinstance(resources, list):
-                raise ValueError("resources must be a list")
-            return resources
-        except (httpx.HTTPError, ValueError) as exc:
-            raise HTTPException(502, "Atlassian site lookup failed") from exc
+    with operations.span("atlassian_site_lookup"):
+        with http_client() as client:
+            try:
+                response = client.get(
+                    RESOURCES_URL, headers={"Authorization": f"Bearer {access_token}"}
+                )
+                response.raise_for_status()
+                resources = response.json()
+                if not isinstance(resources, list):
+                    raise ValueError("resources must be a list")
+                return resources
+            except (httpx.HTTPError, ValueError) as exc:
+                raise HTTPException(502, "Atlassian site lookup failed") from exc
 
 
 def valid_resource(resource: dict, product: str) -> bool:

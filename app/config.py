@@ -31,6 +31,12 @@ class Settings(BaseSettings):
     model_api_url: str | None = None
     model_api_key: str | None = None
     model_name: str = "chat-model"
+    openai_api_key: str | None = None
+    openai_model: str | None = None
+    langsmith_tracing: bool = False
+    langsmith_api_key: str | None = None
+    langsmith_project: str = "rag-loaded"
+    langsmith_endpoint: str = "https://api.smith.langchain.com"
     model_context_tokens: int = Field(default=8192, ge=2048)
     model_request_token_cap: int = Field(default=6000, ge=1)
 

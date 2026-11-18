@@ -188,25 +188,47 @@ def build_context(
 
 def generate(messages: list[dict]) -> str:
     settings = get_settings()
-    if not settings.model_api_url or not settings.model_api_key:
+    openai = bool(settings.openai_api_key)
+    url = "https://api.openai.com/v1/chat/completions" if openai else settings.model_api_url
+    key = settings.openai_api_key if openai else settings.model_api_key
+    model = (settings.openai_model or settings.model_name) if openai else settings.model_name
+    if not url or not key:
         raise RuntimeError("Model provider unavailable")
     max_output = settings.model_context_tokens // 5
     estimated_input = sum(token_bound(message["content"]) for message in messages)
     if estimated_input + max_output > getattr(settings, "model_request_token_cap", 6000):
         operations.event("model_cost_cap", outcome="blocked")
         raise RuntimeError("Model request cost cap exceeded")
-    with httpx.Client(timeout=httpx.Timeout(8.0, connect=2.0)) as client:
-        response = client.post(
-            settings.model_api_url,
-            headers={"Authorization": f"Bearer {settings.model_api_key}"},
-            json={
-                "model": settings.model_name,
-                "messages": messages,
-                "max_tokens": max_output,
-            },
-        )
-        response.raise_for_status()
-        answer = response.json()["choices"][0]["message"]["content"]
+    with operations.span(
+        "model_http",
+        provider="openai" if openai else "compatible",
+        model=model,
+        input_bytes=estimated_input,
+        output_cap=max_output,
+    ):
+        with httpx.Client(timeout=httpx.Timeout(30.0 if openai else 8.0, connect=2.0)) as client:
+            response = client.post(
+                url,
+                headers={"Authorization": f"Bearer {key}"},
+                json={
+                    "model": model,
+                    "messages": messages,
+                    ("max_completion_tokens" if openai else "max_tokens"): max_output,
+                    **({"reasoning_effort": "none"} if openai and model == "gpt-6-luna" else {}),
+                },
+            )
+            response.raise_for_status()
+            payload = response.json()
+            usage = payload.get("usage") or {}
+            prompt_tokens = usage.get("prompt_tokens", 0) if isinstance(usage, dict) else 0
+            completion_tokens = usage.get("completion_tokens", 0) if isinstance(usage, dict) else 0
+            operations.event(
+                "model_response",
+                status=response.status_code,
+                prompt_tokens=prompt_tokens if isinstance(prompt_tokens, int) else 0,
+                completion_tokens=completion_tokens if isinstance(completion_tokens, int) else 0,
+            )
+            answer = payload["choices"][0]["message"]["content"]
     if not isinstance(answer, str):
         raise ValueError("Invalid model answer")
     return answer.strip()
@@ -231,7 +253,8 @@ def answer(identity: Identity, question: str, conversation_id: UUID | None = Non
         )
     with operations.span("retrieval"):
         evidence = retrieval.retrieve(identity, question)
-    messages, selected = build_context(question, prior, evidence)
+    with operations.span("context_build", evidence_count=len(evidence), history_count=len(prior)):
+        messages, selected = build_context(question, prior, evidence)
     if not selected:
         return _save(
             identity,
@@ -269,8 +292,8 @@ def answer(identity: Identity, question: str, conversation_id: UUID | None = Non
             question,
             {
                 "answer": (
-                    "I could not verify the answer against accessible sources. "
-                    "Try a narrower question."
+                    "I found accessible pages, but the answer did not cite them correctly. "
+                    "Name the page or step you mean and ask again."
                 ),
                 "status": "insufficient_evidence",
                 "citations": [],
@@ -294,7 +317,9 @@ def answer(identity: Identity, question: str, conversation_id: UUID | None = Non
         if f"[{item['id']}]" in ids
     ]
     cited_pages = {(item["cloud_id"], item["page_id"], item["version"]) for item in citations}
-    if retrieval.visible_pages(identity, cited_pages) != cited_pages:
+    with operations.span("final_permission_check", cited_page_count=len(cited_pages)):
+        citations_visible = retrieval.visible_pages(identity, cited_pages) == cited_pages
+    if not citations_visible:
         return _save(
             identity,
             cid,

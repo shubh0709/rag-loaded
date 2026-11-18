@@ -18,6 +18,17 @@ server-generated trace IDs; worker claims include the durable job ID. Events
 contain no question, page body, token, URL, or tenant label. Keep raw logs
 inside the approved environment; the container disables Uvicorn access logs.
 
+Set `LANGSMITH_TRACING=true`, `LANGSMITH_API_KEY`, and optionally
+`LANGSMITH_PROJECT`/`LANGSMITH_ENDPOINT` to send nested operational traces from
+both API and worker. The HTTP `X-Trace-ID` is the LangSmith root run ID; worker
+logs contain their root trace ID and job ID. Open the configured LangSmith
+project and filter by the root ID or trace metadata. Spans record stage names,
+counts, status, and duration, without question text, answer text, Confluence
+body, credentials, or request URLs. Existing JSON logs remain available for
+the ops report. Tracing is disabled unless both the flag and API key are set.
+An import creates separate API and worker roots; search their `job_id` metadata
+to follow that durable handoff.
+
 The report alerts on HTTP 5xx ratio over 1%, chat p95 over 15 seconds, any
 model cost-cap block, permission-check exception, job-process exception,
 Atlassian import 429, or unavailable viewer grant. The 429 event reports only

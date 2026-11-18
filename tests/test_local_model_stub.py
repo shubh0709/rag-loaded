@@ -49,6 +49,8 @@ def test_local_stub_answers_cited_authorized_chat_without_provider_credentials(m
         monkeypatch.setenv("MODEL_API_URL", f"http://127.0.0.1:{port}/v1/chat/completions")
         monkeypatch.setenv("MODEL_API_KEY", "local-stub-only")
         monkeypatch.setenv("MODEL_NAME", "local-stub")
+        monkeypatch.setenv("OPENAI_API_KEY", "")
+        monkeypatch.setenv("OPENAI_MODEL", "")
         get_settings.cache_clear()
         viewer = Identity(uuid4(), uuid4(), "member", "viewer@example.test", "Workspace")
         source = {

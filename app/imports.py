@@ -22,16 +22,21 @@ def _base(cloud_id: str) -> str:
 
 
 def _get(cloud_id: str, token: str, path: str, cursor: str | None = None) -> httpx.Response:
-    with http_client() as client:
-        return client.get(
-            _base(cloud_id) + path,
-            headers={"Authorization": f"Bearer {token}"},
-            params={
-                "limit": 100,
-                **({"body-format": "storage"} if "/pages" in path else {}),
-                **({"cursor": cursor} if cursor else {}),
-            },
-        )
+    with operations.span(
+        "atlassian_import_http",
+        resource="pages" if "/pages" in path else "spaces",
+        paginated=int(cursor is not None),
+    ):
+        with http_client() as client:
+            return client.get(
+                _base(cloud_id) + path,
+                headers={"Authorization": f"Bearer {token}"},
+                params={
+                    "limit": 100,
+                    **({"body-format": "storage"} if "/pages" in path else {}),
+                    **({"cursor": cursor} if cursor else {}),
+                },
+            )
 
 
 def _next_cursor(payload: dict, response: httpx.Response) -> str | None:
@@ -132,6 +137,7 @@ def start(identity: Identity, connection_id: UUID, space_ids: list[str]) -> dict
                VALUES (%s, %s, 'confluence_import', %s)""",
             (run_id, identity.workspace_id, f"confluence-import:{run_id}"),
         )
+    operations.event("import_queued", job_id=str(run_id))
     return status(identity, run_id)
 
 
@@ -395,7 +401,8 @@ def process_claimed(run_id: UUID, attempt: int) -> None:
                 body = page["body"]["storage"]["value"]
                 if not isinstance(title, str) or not isinstance(body, str):
                     raise ValueError("Invalid page")
-                prepared = indexing.prepare_page(body)
+                with operations.span("page_parse", body_chars=len(body)):
+                    prepared = indexing.prepare_page(body)
                 cur.execute(
                     """INSERT INTO imported_pages
                     (tenant_id, connection_id, page_id, space_id, version, title,
@@ -424,9 +431,10 @@ def process_claimed(run_id: UUID, attempt: int) -> None:
                     (tenant_id, connection_id, page_id),
                 )
                 if cur.fetchone()[0] == version:
-                    indexing.index_page(
-                        cur, tenant_id, connection_id, page_id, version, title, prepared
-                    )
+                    with operations.span("page_index", chunk_count=len(prepared.chunks)):
+                        indexing.index_page(
+                            cur, tenant_id, connection_id, page_id, version, title, prepared
+                        )
                 cur.execute(
                     """DELETE FROM removed_pages WHERE tenant_id = %s
                     AND connection_id = %s AND page_id = %s""",
@@ -435,6 +443,7 @@ def process_claimed(run_id: UUID, attempt: int) -> None:
                 outcome, error = "imported", None
             except (KeyError, ValueError, TypeError):
                 outcome, error = "failed", "Unsupported or malformed page"
+            operations.event("page_import_result", outcome=outcome)
             cur.execute(
                 """INSERT INTO import_page_outcomes (run_id, tenant_id, page_id, status, error)
                 VALUES (%s, %s, %s, %s, %s) ON CONFLICT (run_id, page_id)

@@ -34,27 +34,29 @@ async def trace_request(request: Request, call_next):
     token = operations.trace_id.set(identifier)
     started = time.monotonic()
     try:
-        response = await call_next(request)
-        response.headers["X-Trace-ID"] = identifier
-        route = request.scope.get("route")
-        operations.event(
-            "http",
-            method=request.method,
-            route=route.path if route else "unmatched",
-            status=response.status_code,
-            duration_ms=round((time.monotonic() - started) * 1000, 2),
-        )
-        return response
-    except Exception:
-        route = request.scope.get("route")
-        operations.event(
-            "http",
-            method=request.method,
-            route=route.path if route else "unmatched",
-            status=500,
-            duration_ms=round((time.monotonic() - started) * 1000, 2),
-        )
-        raise
+        with operations.span("http_request", run_id=identifier, method=request.method):
+            try:
+                response = await call_next(request)
+                response.headers["X-Trace-ID"] = identifier
+                route = request.scope.get("route")
+                operations.event(
+                    "http",
+                    method=request.method,
+                    route=route.path if route else "unmatched",
+                    status=response.status_code,
+                    duration_ms=round((time.monotonic() - started) * 1000, 2),
+                )
+                return response
+            except Exception:
+                route = request.scope.get("route")
+                operations.event(
+                    "http",
+                    method=request.method,
+                    route=route.path if route else "unmatched",
+                    status=500,
+                    duration_ms=round((time.monotonic() - started) * 1000, 2),
+                )
+                raise
     finally:
         operations.trace_id.reset(token)
 
