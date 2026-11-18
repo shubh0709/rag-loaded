@@ -1,28 +1,22 @@
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 
-from app import __version__
+from app import __version__, operations
 from app.config import get_settings
-from app.routers import api, pages
-from app.schemas import NoteCreate
-from app.store import count_notes, create_note
+from app.database import schema_ready
+from app.routers import api, chat, connections, identity, imports, pages, retrieval
 
 settings = get_settings()
-
-SEED_NOTES = (
-    NoteCreate(title="Welcome", body="This page is rendered by FastAPI + Jinja2."),
-    NoteCreate(title="Try the API", body="POST /api/notes to add your own entry."),
-)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    if count_notes() == 0:
-        for note in SEED_NOTES:
-            create_note(note)
+    if settings.app_env in {"staging", "production"} and not schema_ready():
+        raise RuntimeError("database is unavailable or schema is incompatible")
     yield
 
 
@@ -33,7 +27,44 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+
+@app.middleware("http")
+async def trace_request(request: Request, call_next):
+    identifier = operations.new_trace_id()
+    token = operations.trace_id.set(identifier)
+    started = time.monotonic()
+    try:
+        response = await call_next(request)
+        response.headers["X-Trace-ID"] = identifier
+        route = request.scope.get("route")
+        operations.event(
+            "http",
+            method=request.method,
+            route=route.path if route else "unmatched",
+            status=response.status_code,
+            duration_ms=round((time.monotonic() - started) * 1000, 2),
+        )
+        return response
+    except Exception:
+        route = request.scope.get("route")
+        operations.event(
+            "http",
+            method=request.method,
+            route=route.path if route else "unmatched",
+            status=500,
+            duration_ms=round((time.monotonic() - started) * 1000, 2),
+        )
+        raise
+    finally:
+        operations.trace_id.reset(token)
+
+
 app.mount("/static", StaticFiles(directory=str(settings.static_dir)), name="static")
 
 app.include_router(pages.router)
 app.include_router(api.router)
+app.include_router(identity.router)
+app.include_router(connections.router)
+app.include_router(imports.router)
+app.include_router(retrieval.router)
+app.include_router(chat.router)
