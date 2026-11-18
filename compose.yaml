@@ -1,0 +1,79 @@
+services:
+  db:
+    image: pgvector/pgvector:0.8.7-pg16-bookworm
+    environment:
+      POSTGRES_DB: rag_loaded
+      POSTGRES_USER: rag_loaded
+      POSTGRES_PASSWORD: local_only_password
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rag_loaded -d rag_loaded"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  migrate:
+    image: ${APP_IMAGE:-rag-loaded:0.1.0}
+    build: .
+    command: ["python", "-m", "app.jobs", "migrate"]
+    environment: &app_env
+      APP_ENV: development
+      DEBUG: "false"
+      APP_SECRET_KEY: local-only-development-secret-key-000000
+      DATABASE_URL: postgresql://rag_loaded:local_only_password@db:5432/rag_loaded
+      APP_DATABASE_URL: postgresql://rag_app:local_app_password@db:5432/rag_loaded
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    image: ${APP_IMAGE:-rag-loaded:0.1.0}
+    build: .
+    environment:
+      APP_ENV: development
+      DEBUG: "false"
+      APP_SECRET_KEY: local-only-development-secret-key-000000
+      APP_DATABASE_URL: postgresql://rag_app:local_app_password@db:5432/rag_loaded
+      MODEL_API_URL: http://model-stub:8001/v1/chat/completions
+      MODEL_API_KEY: local-stub-only
+      MODEL_NAME: local-stub
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      model-stub:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/ready', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  worker:
+    image: ${APP_IMAGE:-rag-loaded:0.1.0}
+    build: .
+    command: ["python", "-m", "app.jobs", "worker"]
+    environment: *app_env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  model-stub:
+    image: ${APP_IMAGE:-rag-loaded:0.1.0}
+    build: .
+    command: ["uvicorn", "app.model_stub:app", "--host", "0.0.0.0", "--port", "8001", "--no-access-log"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+volumes:
+  postgres_data:

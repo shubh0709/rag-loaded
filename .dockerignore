@@ -1,0 +1,9 @@
+.git
+.venv
+.sdlc
+.agents
+.kilo
+.env*
+tests
+docs
+__pycache__

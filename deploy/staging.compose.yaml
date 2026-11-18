@@ -1,0 +1,43 @@
+services:
+  migrate:
+    image: ${APP_IMAGE:?Set APP_IMAGE to an immutable image digest}
+    command: ["python", "-m", "app.jobs", "migrate"]
+    environment: &app_env
+      APP_ENV: staging
+      DEBUG: "false"
+      DATABASE_URL: ${DATABASE_URL:?Inject staging Postgres URL from secret manager}
+      APP_DATABASE_URL: ${APP_DATABASE_URL:?Inject restricted application Postgres URL}
+      APP_SECRET_KEY: ${APP_SECRET_KEY:?Inject staging secret from secret manager}
+    restart: "no"
+
+  api:
+    image: ${APP_IMAGE:?Set APP_IMAGE to an immutable image digest}
+    environment:
+      APP_ENV: staging
+      DEBUG: "false"
+      APP_DATABASE_URL: ${APP_DATABASE_URL:?Inject restricted application Postgres URL}
+      APP_SECRET_KEY: ${APP_SECRET_KEY:?Inject staging secret from secret manager}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/ready', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  worker:
+    image: ${APP_IMAGE:?Set APP_IMAGE to an immutable image digest}
+    command: ["python", "-m", "app.jobs", "worker"]
+    environment:
+      APP_ENV: staging
+      DEBUG: "false"
+      DATABASE_URL: ${DATABASE_URL:?Inject staging Postgres URL from secret manager}
+      APP_SECRET_KEY: ${APP_SECRET_KEY:?Inject staging secret from secret manager}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
