@@ -6,7 +6,6 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from psycopg.errors import UniqueViolation
 from pydantic import BaseModel, Field
 
-from app.config import get_settings
 from app.database import connect
 from app.identity import (
     COOKIE,
@@ -14,6 +13,7 @@ from app.identity import (
     create_session,
     password_hash,
     password_matches,
+    set_session_cookie,
     token_hash,
 )
 
@@ -37,15 +37,7 @@ class AddMember(BaseModel):
 
 
 def set_cookie(response: Response, token: str) -> None:
-    response.set_cookie(
-        COOKIE,
-        token,
-        max_age=604800,
-        httponly=True,
-        secure=get_settings().app_env != "development",
-        samesite="lax",
-        path="/",
-    )
+    set_session_cookie(response, token)
 
 
 @router.post("/register", status_code=201)

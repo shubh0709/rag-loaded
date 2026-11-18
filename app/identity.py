@@ -5,13 +5,26 @@ import hmac
 import secrets
 from dataclasses import dataclass
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Request, Response
 
+from app.config import get_settings
 from app.database import connect
 
 COOKIE = "rag_session"
+
+
+def set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        COOKIE,
+        token,
+        max_age=604800,
+        httponly=True,
+        secure=get_settings().app_env != "development",
+        samesite="lax",
+        path="/",
+    )
 
 
 def password_hash(password: str, salt: bytes | None = None) -> str:
@@ -65,6 +78,30 @@ def current_identity(request: Request) -> Identity:
     if not row:
         raise HTTPException(status_code=401, detail="Session expired")
     return Identity(*row)
+
+
+def browser_identity(request: Request) -> tuple[Identity, str | None]:
+    """Provision one private browser workspace for the development UI."""
+    try:
+        return current_identity(request), None
+    except HTTPException as exc:
+        if get_settings().app_env != "development" or exc.status_code != 401:
+            raise
+
+    user_id, workspace_id = uuid4(), uuid4()
+    email = f"guest-{user_id.hex}@local.invalid"
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO users (id, email, password_hash) VALUES (%s, %s, %s)",
+            (user_id, email, password_hash(secrets.token_urlsafe(32))),
+        )
+        cur.execute(
+            "INSERT INTO workspaces (id, name) VALUES (%s, %s)",
+            (workspace_id, "My workspace"),
+        )
+        cur.execute("INSERT INTO memberships VALUES (%s, %s, 'owner')", (workspace_id, user_id))
+        token = create_session(cur, user_id, workspace_id)
+    return Identity(user_id, workspace_id, "owner", email, "My workspace"), token
 
 
 def tenant_context(cur, identity: Identity) -> None:

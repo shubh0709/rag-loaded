@@ -35,6 +35,7 @@ async function loadConnections() {
         await api(`/${connection.id}`, { method: "DELETE" });
         status.textContent = "Disconnected.";
         await loadConnections();
+        document.dispatchEvent(new Event("connections-changed"));
       } catch (error) { status.textContent = error.message; }
     });
     row.append(details, remove);

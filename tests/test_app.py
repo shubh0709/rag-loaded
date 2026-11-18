@@ -1,25 +1,89 @@
 import os
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException, Request
 from fastapi.testclient import TestClient
 
+from app import identity
+from app.identity import Identity
 from app.main import app
+from app.routers import pages
 
 
-def test_index_redirects_to_login() -> None:
+def test_development_home_starts_confluence_flow(monkeypatch) -> None:
+    guest = Identity(uuid4(), uuid4(), "owner", "guest@local.invalid", "My workspace")
+    monkeypatch.setattr(pages, "browser_identity", lambda request: (guest, "test-session"))
     with TestClient(app) as client:
         response = client.get("/", follow_redirects=False)
 
-    assert response.status_code == 303
-    assert response.headers["location"] == "/login"
-
-
-def test_login_page_renders() -> None:
-    with TestClient(app) as client:
-        response = client.get("/login")
     assert response.status_code == 200
-    assert "Create workspace" in response.text
+    assert 'href="/api/connections/confluence/start"' in response.text
+    assert 'href="/chat"' in response.text
+    assert 'href="/login"' not in response.text
+    assert client.cookies.get("rag_session") == "test-session"
+
+
+def test_development_login_redirects_home() -> None:
+    with TestClient(app) as client:
+        response = client.get("/login", follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/"
+
+
+def test_development_browser_gets_private_workspace(monkeypatch) -> None:
+    statements = []
+
+    class FakeConnection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def cursor(self):
+            return self
+
+        def execute(self, sql, params):
+            statements.append((sql, params))
+
+    def missing_session(_request):
+        raise HTTPException(401, "Sign in required")
+
+    monkeypatch.setattr(identity, "current_identity", missing_session)
+    monkeypatch.setattr(identity, "connect", FakeConnection)
+    monkeypatch.setattr(identity, "get_settings", lambda: SimpleNamespace(app_env="development"))
+    request = Request({"type": "http", "headers": [], "method": "GET", "path": "/"})
+
+    first, first_token = identity.browser_identity(request)
+    second, second_token = identity.browser_identity(request)
+
+    assert first.role == second.role == "owner"
+    assert first.workspace_id != second.workspace_id
+    assert first_token != second_token
+    assert [sql.split()[2] for sql, _ in statements] == [
+        "users",
+        "workspaces",
+        "memberships",
+        "sessions",
+        "users",
+        "workspaces",
+        "memberships",
+        "sessions",
+    ]
+
+
+def test_production_browser_does_not_create_guest(monkeypatch) -> None:
+    def missing_session(_request):
+        raise HTTPException(401, "Sign in required")
+
+    monkeypatch.setattr(identity, "current_identity", missing_session)
+    monkeypatch.setattr(identity, "get_settings", lambda: SimpleNamespace(app_env="production"))
+    request = Request({"type": "http", "headers": [], "method": "GET", "path": "/"})
+    with pytest.raises(HTTPException) as error:
+        identity.browser_identity(request)
+    assert error.value.status_code == 401
 
 
 def test_about_page_renders() -> None:

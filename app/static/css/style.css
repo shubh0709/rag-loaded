@@ -71,6 +71,7 @@ body {
 .chat-sources { padding-left: 1.25rem; }
 .chat-history-button { display: block; width: 100%; padding: .65rem; border: 0; background: transparent; color: var(--text); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .chat-history-button:hover, .chat-history-button:focus-visible { background: var(--bg-muted); }
+.chat-trace-id { display: block; margin-top: .35rem; color: var(--text-muted); font-size: .75rem; overflow-wrap: anywhere; }
 @media (max-width: 700px) { .chat-layout { grid-template-columns: 1fr; } }
 
 main.shell {
@@ -472,6 +473,8 @@ code {
 }
 
 @media (max-width: 640px) {
+  .header-inner { flex-wrap: wrap; }
+  .site-nav { width: 100%; flex-wrap: wrap; gap: .35rem 1rem; }
   main.shell {
     padding-block: 2rem 3rem;
   }

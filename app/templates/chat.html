@@ -14,7 +14,7 @@
     <button class="button button--ghost" id="new-chat" type="button">New conversation</button>
     <ul id="conversation-list" class="note-list"></ul>
   </aside>
-  <section class="card" aria-label="Chat">
+  <section class="card" aria-label="Chat" data-design-url="{{ '/design#diagnostics' if development else '' }}">
     <h2>Conversation</h2>
     <ol id="chat-turns" class="chat-turns" aria-live="polite"></ol>
     <form id="chat-form" class="note-form">
@@ -27,5 +27,5 @@
     </form>
   </section>
 </div>
-<script src="{{ url_for('static', path='js/chat.js') }}" defer></script>
+<script src="{{ url_for('static', path='js/chat.js') }}?v=3" defer></script>
 {% endblock %}

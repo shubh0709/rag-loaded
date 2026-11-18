@@ -19,7 +19,7 @@ from app.routers import pages
 def test_chat_page_and_answer_are_available_to_a_signed_in_viewer(monkeypatch):
     viewer = Identity(uuid4(), uuid4(), "member", "viewer@example.test", "Workspace")
     app.dependency_overrides[current_identity] = lambda: viewer
-    monkeypatch.setattr(pages, "current_identity", lambda request: viewer)
+    monkeypatch.setattr(pages, "browser_identity", lambda request: (viewer, None))
     monkeypatch.setattr(
         chat,
         "answer",
@@ -32,7 +32,9 @@ def test_chat_page_and_answer_are_available_to_a_signed_in_viewer(monkeypatch):
     )
     try:
         with TestClient(app) as client:
-            assert client.get("/chat").status_code == 200
+            page = client.get("/chat")
+            assert page.status_code == 200
+            assert 'data-design-url="/design#diagnostics"' in page.text
             response = client.post("/api/chat", json={"question": "When is launch?"})
             assert response.status_code == 200
             assert "status" in response.json()
@@ -109,6 +111,8 @@ def test_heldout_answer_cases_fail_closed(monkeypatch, case):
         assert case["required_fact"] in result["answer"]
     else:
         assert "Tuesday" not in result["answer"]
+    if case["case_id"] == "uncited-claim":
+        assert "did not cite them correctly" in result["answer"]
 
 
 def test_provider_timeout_abstains(monkeypatch):
@@ -149,6 +153,8 @@ def test_model_adapter_sends_bounded_request(monkeypatch):
             model_api_key="test-key",
             model_name="test-model",
             model_context_tokens=2048,
+            openai_api_key=None,
+            openai_model=None,
         ),
     )
 
@@ -174,3 +180,39 @@ def test_model_adapter_sends_bounded_request(monkeypatch):
     assert b'"max_tokens":409' in captured[0].read()
     assert client_options[0]["timeout"].read == 8.0
     assert client_options[0]["timeout"].connect == 2.0
+
+
+def test_openai_settings_take_priority_over_local_stub(monkeypatch):
+    monkeypatch.setattr(
+        chat,
+        "get_settings",
+        lambda: SimpleNamespace(
+            model_api_url="http://model-stub:8001/v1/chat/completions",
+            model_api_key="local-stub-only",
+            model_name="local-stub",
+            model_context_tokens=2048,
+            openai_api_key="test-openai-key",
+            openai_model="gpt-6-luna",
+        ),
+    )
+    captured = []
+
+    def provider(request):
+        captured.append(request)
+        return httpx.Response(200, json={"choices": [{"message": {"content": "Tuesday [S1]."}}]})
+
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        chat.httpx,
+        "Client",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(provider), **kwargs),
+    )
+    assert chat.generate([{"role": "user", "content": "When?"}]) == "Tuesday [S1]."
+    request = captured[0]
+    assert str(request.url) == "https://api.openai.com/v1/chat/completions"
+    assert request.headers["authorization"] == "Bearer test-openai-key"
+    body = json.loads(request.content)
+    assert body["model"] == "gpt-6-luna"
+    assert body["max_completion_tokens"] == 409
+    assert body["reasoning_effort"] == "none"
+    assert "max_tokens" not in body

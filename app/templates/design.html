@@ -1,0 +1,207 @@
+{% extends "base.html" %}
+{% block title %}Design · {{ app_name }}{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/design.css') }}?v=6" />{% endblock %}
+{% block main_class %}design-page{% endblock %}
+
+{% macro flow(topic, direction, steps) %}
+<div class="design-flow" id="{{ topic }}-{{ direction }}" aria-label="{{ direction|capitalize }} flow">
+  <h4>{{ direction|capitalize }} flow</h4>
+  <ol class="flow-steps">
+  {% for name, purpose, transfer in steps %}
+    <li>
+      <button class="flow-box" type="button" data-component="{{ name }}" aria-haspopup="dialog" aria-label="Explain {{ name }}"><strong>{{ name }}</strong><span>{{ purpose }}</span><em>Open explanation <span aria-hidden="true">↗</span></em></button>
+      {% if transfer %}<div class="flow-arrow"><span aria-hidden="true">↓</span><span>{{ transfer }}</span></div>{% endif %}
+    </li>
+  {% endfor %}
+  </ol>
+</div>
+{% endmacro %}
+
+{% macro journey(id) %}
+{% set example = examples[id] %}
+<section class="journey" id="{{ id }}-example" aria-labelledby="{{ id }}-example-title">
+  <div class="journey-heading">
+    <div><p class="eyebrow">Worked example · illustrative values</p><h3 id="{{ id }}-example-title">{{ example.title }}</h3><p>{{ example.scenario }}</p></div>
+    <span class="journey-count">{{ example.steps|length }} exchanges</span>
+  </div>
+  <ol class="journey-steps">
+  {% for step in example.steps %}
+    <li class="journey-step">
+      <span class="journey-index">{{ loop.index }}</span>
+      <div class="journey-step-content">
+        <h4>{{ step.name }}</h4>
+        <div class="exchange-diagram">
+          <div class="exchange-actor exchange-from"><small>FROM</small><strong>{{ step['from'] }}</strong></div>
+          <div class="exchange-wire exchange-request"><span>REQUEST / CALL <b aria-hidden="true">→</b></span><code>{{ step.request }}</code></div>
+          <div class="exchange-actor exchange-to"><small>TO</small><strong>{{ step.to }}</strong></div>
+          <div class="exchange-wire exchange-response"><span><b aria-hidden="true">←</b> RESPONSE / RESULT</span><code>{{ step.response }}</code></div>
+        </div>
+        <div class="journey-check"><strong>Where to look</strong><span>{{ step.check }}</span></div>
+      </div>
+    </li>
+  {% endfor %}
+  </ol>
+</section>
+{% endmacro %}
+
+{% macro topic(id, number, title, summary, request, response) %}
+<section class="design-topic" id="{{ id }}" aria-labelledby="{{ id }}-title">
+  <div class="topic-heading"><span class="topic-number">{{ number }}</span><div><h2 id="{{ id }}-title">{{ title }}</h2><p>{{ summary }}</p></div></div>
+  {{ journey(id) }}
+  <h3 class="flow-pair-title">Component view</h3>
+  <div class="flow-pair">
+    {{ flow(id, 'request', request) }}
+    {{ flow(id, 'response', response) }}
+  </div>
+</section>
+{% endmacro %}
+
+{% block content %}
+<div class="design-intro">
+  <p class="eyebrow">Development · current implementation</p>
+  <h1>System design</h1>
+  <p class="lede">Choose a topic, follow its worked example, then click a box for details. Each exchange shows the call going out, the result coming back, and where to look when it fails.</p>
+  <div class="design-quicklinks"><a href="#diagnostics">Debug the chat message in your screenshot →</a><a href="#overview">See the full service path →</a></div>
+</div>
+<div class="design-layout">
+  <aside class="design-sidebar" aria-label="Design topics">
+    <p class="design-sidebar-label">Topics</p>
+    <nav>
+      <a href="#overview">Overview</a>
+      <a href="#identity">Identity &amp; workspace</a>
+      <a href="#confluence">Confluence connection</a>
+      <a href="#import">Import &amp; jobs</a>
+      <a href="#index">Parsing &amp; index</a>
+      <a href="#retrieval">Search &amp; permission</a>
+      <a href="#chat">Chat orchestration</a>
+      <a href="#model">Model &amp; citations</a>
+      <a href="#history">Conversation history</a>
+      <a href="#data">Development data</a>
+      <a href="#diagnostics">These chat messages</a>
+    </nav>
+  </aside>
+  <div class="design-content">
+    <section class="design-topic design-overview" id="overview">
+      <h2>How the pieces fit</h2>
+      <p class="design-note">These are example values from the current code, not a live recording of your account. Browser Network shows browser ↔ app calls. The app’s calls to Postgres, Confluence, and the model happen on the server.</p>
+      {{ journey('overview') }}
+    </section>
+
+    {{ topic('identity', '01', 'Identity & workspace', 'The session selects one user and one workspace. Database queries run in that tenant context.',
+      [('Browser session', 'The browser carries the session cookie.', 'Cookie goes with the HTTP request.'),
+       ('FastAPI identity dependency', 'Resolves the signed-in user, membership, and selected workspace.', 'Identity is passed to the route.'),
+       ('Postgres tenant context', 'Sets the workspace context for scoped database reads and writes.', '')],
+      [('Postgres', 'Returns records within the selected workspace.', 'Rows return to the route.'),
+       ('FastAPI route', 'Builds the authorized API or HTML response.', 'Response and any renewed session cookie return to the browser.'),
+       ('Browser', 'Displays the page or API result.', '')]) }}
+
+    {{ topic('confluence', '02', 'Confluence connection', 'Each viewer connects an Atlassian Cloud account through OAuth and explicitly selects a site.',
+      [('Connections page', 'Starts /api/connections/confluence/start.', 'Redirects to Atlassian with scopes and a one-time state value.'),
+       ('Atlassian OAuth', 'The viewer consents and returns an authorization code.', 'Callback sends code and state to FastAPI.'),
+       ('Connection service', 'Validates state, exchanges the code, reads accessible resources, and waits for site selection.', 'Selected cloud ID and encrypted tokens are written to Postgres.'),
+       ('Postgres connection', 'Stores the viewer, site, grant status, and encrypted access and refresh tokens.', '')],
+      [('Postgres connection', 'Returns the active site and grant metadata, never raw tokens.', 'Connection details return to the API.'),
+       ('Connections API', 'Returns the selected site and current connection list.', 'JSON returns to the page.'),
+       ('Connections page', 'Shows the connected site and offers import controls for owners.', '')]) }}
+
+    {{ topic('import', '03', 'Import & jobs', 'A workspace owner chooses spaces. Import runs in a worker after the API queues a durable job.',
+      [('Connections page', 'Owner selects a connected Confluence site and spaces.', 'POST /api/imports carries the connection ID and space IDs.'),
+       ('Import API', 'Checks owner role, selected spaces, and active connection.', 'Creates an import run and a job.'),
+       ('Postgres job queue', 'Holds status, retries, cursor, and progress.', 'Worker claims the next available job.'),
+       ('Import worker', 'Reads Confluence spaces and pages using the encrypted grant.', 'Fetches page bodies with cursor pagination.'),
+       ('Confluence API', 'Supplies current page metadata and storage-format bodies.', '')],
+      [('Confluence API', 'Returns pages or an error/rate limit response.', 'Page data returns to the worker.'),
+       ('Import worker', 'Indexes pages, updates progress, and handles retry or cancellation.', 'Run state is written to Postgres.'),
+       ('Import API', 'GET /api/imports returns latest run status and counts.', 'JSON is polled by the page.'),
+       ('Connections page', 'Shows queued, running, completed, partial, or failed state.', '')]) }}
+
+    {{ topic('index', '04', 'Parsing & index', 'The worker converts Confluence page bodies into searchable chunks with version and source metadata.',
+      [('Import worker', 'Passes a fetched page and version to the indexer.', 'Storage-format body and metadata enter parsing.'),
+       ('Parser & chunker', 'Extracts text and headings, then makes bounded chunks.', 'Chunk text goes to embedding and search indexing.'),
+       ('Embedding function', 'Creates the local deterministic vector used by semantic search.', 'Vector, text, and source offsets are stored.'),
+       ('Postgres document tables', 'Stores imported pages, versions, full-text vectors, and pgvector embeddings.', '')],
+      [('Postgres document tables', 'Keeps one active version and its chunks for retrieval.', 'Index result returns to the worker.'),
+       ('Import worker', 'Advances page counts and cursor after indexing.', 'Progress returns through the import API.'),
+       ('Connections page', 'Shows how many pages were imported or failed.', '')]) }}
+
+    {{ topic('retrieval', '05', 'Search & permission', 'Search combines Postgres text and vector candidates, then checks each page live as the viewer.',
+      [('Chat service', 'Passes the current question and viewer identity to retrieval.', 'Query is embedded and sent to Postgres.'),
+       ('Postgres search', 'Finds up to 50 text and 50 vector candidates in the workspace.', 'Candidate ranks are fused.'),
+       ('Viewer grant', 'Provides the viewer’s unexpired Confluence access token.', 'Each candidate page ID is checked against Atlassian.'),
+       ('Confluence page API', 'Confirms that this viewer can still read the current page.', '')],
+      [('Confluence page API', 'Returns page visibility or denial.', 'Only visible candidates continue.'),
+       ('Retrieval service', 'Reranks authorized chunks locally and keeps up to 10 pages.', 'Source text and metadata return to chat.'),
+       ('Chat service', 'Builds bounded evidence from the authorized pages.', '')]) }}
+
+    {{ topic('chat', '06', 'Chat orchestration', 'The browser uses JSON endpoints; the server saves each turn and decides whether it can answer.',
+      [('Chat form', 'Sends question and optional conversation ID as JSON.', 'POST /api/chat reaches FastAPI.'),
+       ('Chat API', 'Validates the question and resolves the viewer.', 'Calls the chat service.'),
+       ('Chat service', 'Creates or checks the viewer-owned conversation and loads recent questions.', 'Checks grant, then asks retrieval for evidence.'),
+       ('Retrieval service', 'Returns only currently visible Confluence source text.', '')],
+      [('Retrieval service', 'Returns evidence or an empty result.', 'Evidence goes to the context builder.'),
+       ('Chat service', 'Builds model context, validates output, saves status and citations.', 'JSON answer returns through the API.'),
+       ('Chat form', 'Renders answer and source links as text and anchors.', '')]) }}
+
+    {{ topic('model', '07', 'Model & citations', 'The model receives bounded evidence. A generated answer is shown only after citation and access checks.',
+      [('Context builder', 'Adds policy, recent questions, and whole source units with [S1] IDs.', 'Bounded messages go to the model adapter.'),
+       ('Model adapter', 'Uses the configured OpenAI endpoint or local development model stub.', 'Sends an HTTP chat completion request.'),
+       ('Answer provider', 'Generates answer text from the supplied evidence.', '')],
+      [('Answer provider', 'Returns text that may contain [S1] source IDs.', 'Text returns to chat validation.'),
+       ('Citation validator', 'Rejects missing or unknown IDs and rechecks cited pages live.', 'Validated answer and links are saved.'),
+       ('Chat browser', 'Shows answer and clickable source pages, or a specific failure status.', '')]) }}
+
+    {{ topic('history', '08', 'Conversation history', 'Turns are owned by one viewer. Old citations are checked again before their answers are displayed.',
+      [('Chat sidebar', 'Requests GET /api/chat or GET /api/chat/{id}.', 'Conversation ID goes to the API.'),
+       ('History service', 'Checks that the conversation belongs to the viewer.', 'Loads recent turns and cited page IDs from Postgres.'),
+       ('Live visibility check', 'Rechecks cited page versions through the viewer grant.', '')],
+      [('Live visibility check', 'Returns currently visible page IDs.', 'History replaces answers whose citations lost access.'),
+       ('History API', 'Returns turns with safe answer text and allowed links.', 'JSON returns to the browser.'),
+       ('Chat sidebar', 'Shows saved conversations and selected turns.', '')]) }}
+
+    {{ topic('data', '09', 'Development data', 'The local Data tab reads Postgres tables for inspection. It is available only in development.',
+      [('Data tab', 'Requests table names or paginated rows with optional search.', 'GET /api/dev/data/tables or /tables/{table}.'),
+       ('Development data API', 'Checks development mode and authenticated identity.', 'Runs a read-only query against public tables.'),
+       ('Postgres', 'Returns table metadata or rows.', '')],
+      [('Postgres', 'Returns paginated records.', 'JSON is marked no-store.'),
+       ('Data tab', 'Displays a searchable grid of table contents.', '')]) }}
+
+    <section class="design-topic" id="diagnostics">
+      <h2>Why those chat messages appear</h2>
+      {{ journey('diagnostics') }}
+      <section class="decision-map" aria-labelledby="decision-map-title">
+        <h3 id="decision-map-title">Follow the decision after POST /api/chat</h3>
+        <div class="decision-start">POST /api/chat <span>question + optional conversation ID</span></div>
+        <ol>
+          <li><div class="decision-gate">Active viewer grant?</div><div class="decision-outcome">No → <strong>access_unavailable</strong><span>Connect this viewer’s Confluence account.</span></div></li>
+          <li><div class="decision-gate">Accessible source selected?</div><div class="decision-outcome">No → <strong>insufficient_evidence</strong><span>Check import, search, and live page access.</span></div></li>
+          <li><div class="decision-gate">Answer provider returned text?</div><div class="decision-outcome">No → <strong>provider_unavailable</strong><span>Check the configured model service.</span></div></li>
+          <li><div class="decision-gate">Valid selected source citation, such as [S1]?</div><div class="decision-outcome decision-outcome--observed">No → <strong>insufficient_evidence</strong><span>This is the message shown in the screenshot.</span></div></li>
+          <li><div class="decision-gate">Cited page still visible?</div><div class="decision-outcome">No → <strong>access_unavailable</strong><span>Access changed during generation.</span></div></li>
+        </ol>
+        <div class="decision-success">All yes → <strong>answered</strong> with citations</div>
+      </section>
+      <div class="diagnostic-grid">
+        <div class="diagnostic-card"><h3>No active viewer grant</h3><p><strong>“Confluence access is unavailable”</strong> means the signed-in viewer has no active, unexpired Confluence grant in this workspace. Connect that viewer’s account on <a href="/connections">Connections</a>. An owner must also import at least one space before chat has pages to search.</p></div>
+        <div class="diagnostic-card"><h3>Answer has no valid citation</h3><p><strong>“I found accessible pages, but the answer did not cite them correctly”</strong> means retrieved evidence reached the model, but its answer did not contain a valid [S1] citation to that evidence. The server rejects it. “How do you do 2” is also ambiguous without the earlier step or page name; ask with that context.</p></div>
+      </div>
+      <p class="design-note">These are separate checks. A connection alone does not import pages, and imported pages alone do not give another viewer access. New failed chat turns show a trace ID for matching server logs; older saved turns do not store it.</p>
+    </section>
+  </div>
+</div>
+<dialog class="component-drawer" id="component-drawer" aria-labelledby="component-drawer-title">
+  <div class="drawer-header">
+    <div><p class="eyebrow">Component explained</p><h2 id="component-drawer-title"></h2></div>
+    <button class="drawer-close" id="component-drawer-close" type="button" aria-label="Close explanation">×</button>
+  </div>
+  <div class="drawer-body" id="component-drawer-body"></div>
+</dialog>
+{% for name, sections in details.items() %}
+<template data-component-detail="{{ name }}">
+  <section><h3>What it is</h3><p>{{ sections.what }}</p></section>
+  <section><h3>What it does</h3><p>{{ sections.does }}</p></section>
+  <section><h3>What it does not do</h3><p>{{ sections.does_not }}</p></section>
+  <section><h3>How it plays out</h3><p>{{ sections.flow }}</p></section>
+</template>
+{% endfor %}
+<script src="{{ url_for('static', path='js/design.js') }}?v=1" defer></script>
+{% endblock %}

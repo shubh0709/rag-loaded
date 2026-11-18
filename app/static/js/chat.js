@@ -8,6 +8,9 @@ async function chatApi(path = "", options = {}) {
   const response = await fetch(`/api/chat${path}`, options);
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.detail || `HTTP ${response.status}`);
+  if (options.method === "POST" && body && typeof body === "object" && !Array.isArray(body)) {
+    body.trace_id = response.headers.get("X-Trace-ID");
+  }
   return body;
 }
 
@@ -34,6 +37,29 @@ function showTurn(turn) {
     sources.append(item);
   }
   row.append(question, answer, sources);
+  if (turn.status === "access_unavailable") {
+    const next = document.createElement("p");
+    const link = document.createElement("a");
+    link.href = "/connections";
+    link.textContent = "Check Confluence connection";
+    next.append(link);
+    row.append(next);
+  }
+  const designUrl = document.querySelector('section[aria-label="Chat"]').dataset.designUrl;
+  if (turn.status && turn.status !== "answered" && designUrl) {
+    const next = document.createElement("p");
+    const link = document.createElement("a");
+    link.href = designUrl;
+    link.textContent = "See how this response was produced";
+    next.append(link);
+    if (turn.trace_id) {
+      const trace = document.createElement("code");
+      trace.className = "chat-trace-id";
+      trace.textContent = `Trace ID: ${turn.trace_id}`;
+      next.append(trace);
+    }
+    row.append(next);
+  }
   turns.append(row);
 }
 

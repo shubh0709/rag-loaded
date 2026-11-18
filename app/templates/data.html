@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+
+{% block title %}{{ app_name }} · Data{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/data.css') }}?v=4" />{% endblock %}
+{% block main_class %}data-page{% endblock %}
+
+{% block content %}
+<section class="hero hero--compact">
+  <p class="eyebrow">Local development</p>
+  <h1>Postgres data</h1>
+  <p class="lede">Browse every public table in the local database. This view is read only.</p>
+</section>
+
+<div class="data-browser">
+  <aside class="card data-sidebar" aria-label="Database tables">
+    <div class="data-sidebar-heading">
+      <h2>Tables</h2>
+      <span id="table-count" class="data-count"></span>
+    </div>
+    <label class="field" for="table-search">Find a table</label>
+    <input id="table-search" type="search" placeholder="Search tables" autocomplete="off" />
+    <div id="table-list" class="data-table-list" role="list"></div>
+  </aside>
+
+  <section class="card data-results" aria-labelledby="data-table-title">
+    <div class="data-results-heading">
+      <div>
+        <p class="eyebrow">Table contents</p>
+        <h2 id="data-table-title">Choose a table</h2>
+        <p id="data-summary" class="card-hint"></p>
+      </div>
+      <button id="data-refresh" class="button button--ghost" type="button" disabled>Refresh</button>
+    </div>
+    <p class="data-help">Drag a column edge or a row number’s bottom edge to resize. Hover over clipped text to read the full value.</p>
+    <div class="data-toolbar">
+      <form id="row-search-form" class="data-row-search" role="search">
+        <label for="row-search">Search rows</label>
+        <div class="data-search-line">
+          <input id="row-search" type="search" placeholder="Search all rows and fields" maxlength="200" autocomplete="off" />
+          <button class="button button--primary" type="submit">Search</button>
+        </div>
+      </form>
+      <div class="data-column-search">
+        <label for="column-search">Find a column</label>
+        <input id="column-search" type="search" placeholder="Filter columns" autocomplete="off" />
+      </div>
+    </div>
+    <p id="data-column-status" class="data-column-status" aria-live="polite"></p>
+    <p id="data-status" role="status" aria-live="polite">Loading tables…</p>
+    <div class="data-grid-scroll">
+      <table id="data-grid" class="data-grid" hidden>
+        <thead></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div id="data-pagination" class="data-pagination" hidden>
+      <button id="data-prev" class="button button--ghost" type="button">Previous</button>
+      <span id="data-page-label"></span>
+      <button id="data-next" class="button button--ghost" type="button">Next</button>
+    </div>
+  </section>
+</div>
+<div id="data-cell-preview" class="data-cell-preview" role="tooltip" hidden><pre></pre></div>
+<script src="{{ url_for('static', path='js/data.js') }}?v=3" defer></script>
+{% endblock %}

@@ -2,6 +2,7 @@ const importSite = document.getElementById("import-connection");
 const importSpaces = document.getElementById("import-spaces");
 const importRuns = document.getElementById("import-runs");
 const importMessage = document.getElementById("import-message");
+const importSubmit = document.querySelector("#import-form button[type='submit']");
 
 async function importApi(path, options = {}) {
   const response = await fetch(`/api/imports${path}`, options);
@@ -35,6 +36,10 @@ async function loadImportSites() {
   const connections = (await response.json()).filter((item) => item.product === "confluence" && item.grant_status === "active");
   importSite.replaceChildren();
   for (const item of connections) importSite.add(new Option(item.site_name, item.id));
+  importSite.disabled = !connections.length;
+  importSubmit.disabled = !connections.length;
+  if (!connections.length) importMessage.textContent = "Connect Confluence to import spaces.";
+  else if (importMessage.textContent === "Connect Confluence to import spaces.") importMessage.textContent = "";
   await loadSpaces();
 }
 

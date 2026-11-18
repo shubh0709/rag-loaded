@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from app import __version__, operations
 from app.config import get_settings
 from app.database import schema_ready
-from app.routers import api, chat, connections, identity, imports, pages, retrieval
+from app.routers import api, chat, connections, data_browser, identity, imports, pages, retrieval
 
 settings = get_settings()
 
@@ -70,3 +70,4 @@ app.include_router(connections.router)
 app.include_router(imports.router)
 app.include_router(retrieval.router)
 app.include_router(chat.router)
+app.include_router(data_browser.router)
