@@ -1,0 +1,31 @@
+name: CI
+on:
+  pull_request:
+  push:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -e '.[dev]'
+      - run: ruff check app tests
+      - run: ruff format --check app tests
+      - run: pytest -q
+      - run: python -m scripts.evaluate --dataset tests/fixtures/quality_v1.json --report quality-report.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-report
+          path: quality-report.json
+      - run: make smoke
+      - run: docker compose stop worker
+      - run: pytest -q
+        env:
+          DATABASE_URL: postgresql://rag_loaded:local_only_password@127.0.0.1:5432/rag_loaded
+          APP_DATABASE_URL: postgresql://rag_app:local_app_password@127.0.0.1:5432/rag_loaded
+      - if: always()
+        run: docker compose down
