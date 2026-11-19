@@ -50,6 +50,7 @@ def _span(item: dict) -> dict:
 class LocalAdapter:
     project = "rag-loaded"
     contract_version = 1
+    pipeline_variant = "baseline"
 
     def run(self, request: dict, fixture: dict, recorded: dict, *, real_settings=None) -> dict:
         case_id = request["case_id"]
@@ -65,7 +66,9 @@ class LocalAdapter:
         trace: dict = {"reranker_input": [], "ranked": [], "selected": [], "model_context": None}
         stage_ms: dict[str, float] = {}
         identity = Identity(uuid4(), uuid4(), "member", "synthetic@example.test", "Synthetic")
-        real_rerank = retrieval.rerank
+        variant = getattr(self, "pipeline_variant", "baseline")
+        real_rerank = (retrieval.rerank_exact_terms if variant == "exact-terms-v1"
+                       else retrieval.rerank)
         real_retrieve = retrieval.retrieve
         real_build = chat.build_context
         real_generate = chat.generate
@@ -190,7 +193,7 @@ class LocalAdapter:
             },
             "model_mode": "real" if real_settings is not None else "recorded",
             "target_environment": "local",
-            "pipeline_id": "rag-loaded-local-v1",
+            "pipeline_id": f"rag-loaded-local-{variant}",
             "prompt_sha256": sha256(chat.POLICY.encode()).hexdigest(),
             "model_id": (real_settings.openai_model or real_settings.model_name)
             if real_settings is not None else "case-keyed-recorded-v1",
@@ -207,3 +210,9 @@ class LocalAdapter:
             "judge_cost_usd": 0.0,
             "usage": usage if real_settings is not None else {},
         }
+
+
+class ExactTermsRerankAdapter(LocalAdapter):
+    """Opt-in evaluation variant; never selected by the customer-facing API."""
+
+    pipeline_variant = "exact-terms-v1"

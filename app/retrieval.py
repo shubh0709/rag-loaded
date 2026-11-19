@@ -1,6 +1,7 @@
 """Tenant-scoped hybrid retrieval with live viewer authorization before reranking."""
 
 from datetime import UTC, datetime
+import re
 from urllib.parse import quote
 
 import httpx
@@ -29,6 +30,24 @@ def rerank(query: str, candidates: list[dict]) -> list[dict]:
             -item["fusion_score"],
             item["page_id"],
         ),
+    )
+
+
+def rerank_exact_terms(query: str, candidates: list[dict]) -> list[dict]:
+    """Experimental reranker: count whole query terms in authorized content.
+
+    Keep fusion order as a deterministic tie break. This function receives only
+    the post-permission candidate list, just like the shipped reranker.
+    """
+    terms = set(re.findall(r"\b\w+\b", query.casefold()))
+
+    def matching_terms(item: dict) -> int:
+        content_terms = set(re.findall(r"\b\w+\b", item["content"].casefold()))
+        return len(terms & content_terms)
+
+    return sorted(
+        candidates,
+        key=lambda item: (-matching_terms(item), -item["fusion_score"], item["page_id"]),
     )
 
 

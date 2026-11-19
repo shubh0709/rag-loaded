@@ -14,6 +14,17 @@ from app.config import get_settings
 from app.indexing import index_page, prepare_page
 from app.main import app
 
+
+def test_exact_term_reranker_avoids_substring_match():
+    from app import retrieval
+
+    candidates = [
+        {"page_id": "1", "content": "cathedral", "fusion_score": 0.9},
+        {"page_id": "2", "content": "cat", "fusion_score": 0.1},
+    ]
+    assert retrieval.rerank("cat", candidates)[0]["page_id"] == "1"
+    assert retrieval.rerank_exact_terms("cat", candidates)[0]["page_id"] == "2"
+
 pytestmark = pytest.mark.skipif(not os.getenv("DATABASE_URL"), reason="Postgres integration")
 
 
