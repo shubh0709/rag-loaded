@@ -1,0 +1,22 @@
+services:
+  evaluation-api:
+    image: ${APP_IMAGE:?Set APP_IMAGE to an immutable image digest}
+    environment:
+      APP_ENV: staging
+      DEBUG: "false"
+      APP_DATABASE_URL: ${APP_DATABASE_URL:?Inject isolated evaluation Postgres URL}
+      APP_SECRET_KEY: ${APP_SECRET_KEY:?Inject isolated evaluation secret}
+      EVAL_STAGING_ENABLED: "true"
+      EVAL_STAGING_TOKEN: ${EVAL_STAGING_TOKEN:?Inject a dedicated evaluation token}
+      EVAL_FIXTURE_PATH: /evaluation/fixture.json
+      EVAL_RESPONSES_PATH: /evaluation/responses.json
+      EVAL_CASES_PATH: /evaluation/cases.json
+      LANGSMITH_TRACING: "false"
+    volumes:
+      - ${EVAL_BUNDLE_DIR:?Set the prepared synthetic bundle directory}:/evaluation:ro
+    ports:
+      - "127.0.0.1:8001:8000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    restart: unless-stopped

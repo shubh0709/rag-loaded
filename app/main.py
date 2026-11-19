@@ -3,12 +3,23 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import __version__, operations
 from app.config import get_settings
 from app.database import schema_ready
-from app.routers import api, chat, connections, data_browser, identity, imports, pages, retrieval
+from app.routers import (
+    api,
+    chat,
+    connections,
+    data_browser,
+    evaluation,
+    identity,
+    imports,
+    pages,
+    retrieval,
+)
 
 settings = get_settings()
 
@@ -30,6 +41,12 @@ app = FastAPI(
 
 @app.middleware("http")
 async def trace_request(request: Request, call_next):
+    if settings.eval_staging_enabled and request.url.path not in {
+        "/api/evaluation/run",
+        "/api/health",
+        "/api/ready",
+    }:
+        return JSONResponse(status_code=404, content={"detail": "Not found"})
     identifier = operations.new_trace_id()
     token = operations.trace_id.set(identifier)
     started = time.monotonic()
@@ -71,3 +88,5 @@ app.include_router(imports.router)
 app.include_router(retrieval.router)
 app.include_router(chat.router)
 app.include_router(data_browser.router)
+if settings.app_env == "staging" and settings.eval_staging_enabled:
+    app.include_router(evaluation.router)

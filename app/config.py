@@ -39,12 +39,26 @@ class Settings(BaseSettings):
     langsmith_endpoint: str = "https://api.smith.langchain.com"
     model_context_tokens: int = Field(default=8192, ge=2048)
     model_request_token_cap: int = Field(default=6000, ge=1)
+    eval_staging_enabled: bool = False
+    eval_staging_token: str | None = None
+    eval_fixture_path: Path | None = None
+    eval_responses_path: Path | None = None
+    eval_cases_path: Path | None = None
 
     static_dir: Path = BASE_DIR / "app" / "static"
     templates_dir: Path = BASE_DIR / "app" / "templates"
 
     @model_validator(mode="after")
     def validate_deployment(self) -> "Settings":
+        if self.eval_staging_enabled:
+            if self.app_env != "staging":
+                raise ValueError("Evaluation endpoint is staging-only")
+            if not self.eval_staging_token or len(self.eval_staging_token) < 32:
+                raise ValueError("Evaluation endpoint requires a 32-character token")
+            if not all((self.eval_fixture_path, self.eval_responses_path, self.eval_cases_path)):
+                raise ValueError(
+                    "Evaluation endpoint requires server-side fixture, responses and cases"
+                )
         if self.app_env != "development" and (
             self.model_name == "local-stub"
             or (self.model_api_url and urlparse(self.model_api_url).hostname == "model-stub")
