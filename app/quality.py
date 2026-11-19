@@ -103,7 +103,7 @@ def _run_case(case, variant):
     return {
         "case_id": case["case_id"],
         "tags": case["tags"],
-        "recall_at_10": recall,
+        "required_page_hit_at_10": recall,
         "span_recall": span_recall,
         "correct_abstention": abstained and case["expected_abstain"],
         "abstention_match": abstained == case["expected_abstain"],
@@ -116,11 +116,12 @@ def _run_case(case, variant):
 
 
 def _aggregate(cases):
-    answerable = [case for case in cases if case["recall_at_10"] is not None]
+    answerable = [case for case in cases if case["required_page_hit_at_10"] is not None]
     return {
         "cases": len(cases),
         "answerable": len(answerable),
-        "recall_at_10": sum(case["recall_at_10"] for case in answerable) / len(answerable)
+        "required_page_hit_at_10": sum(case["required_page_hit_at_10"] for case in answerable)
+        / len(answerable)
         if answerable
         else None,
         "span_recall": sum(case["span_recall"] for case in answerable) / len(answerable)
@@ -188,7 +189,7 @@ def evaluate(dataset_path: Path) -> dict:
             and case["citation_support"]
             and case["abstention_match"]
             and case["answer_correct"]
-            and case["recall_at_10"] is not False
+            and case["required_page_hit_at_10"] is not False
             and case["span_recall"] is not False
             for case in results
         )
