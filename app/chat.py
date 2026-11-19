@@ -222,6 +222,11 @@ def generate(messages: list[dict]) -> str:
             usage = payload.get("usage") or {}
             prompt_tokens = usage.get("prompt_tokens", 0) if isinstance(usage, dict) else 0
             completion_tokens = usage.get("completion_tokens", 0) if isinstance(usage, dict) else 0
+            hook = globals().get("_eval_usage_hook")
+            if hook is not None:
+                if not isinstance(usage, dict) or not {"prompt_tokens", "completion_tokens"} <= usage.keys() or type(prompt_tokens) is not int or type(completion_tokens) is not int or prompt_tokens < 0 or completion_tokens < 0:
+                    raise ValueError("Real evaluation requires valid provider usage")
+                hook({"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens})
             operations.event(
                 "model_response",
                 status=response.status_code,

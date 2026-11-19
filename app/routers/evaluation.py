@@ -16,6 +16,8 @@ from app.eval_adapter import LocalAdapter
 
 router = APIRouter(prefix="/api/evaluation", include_in_schema=False)
 _execution_lock = threading.Lock()  # LocalAdapter patches application functions during a run.
+_real_requests = 0
+_real_spent_usd = 0.0
 
 
 class EvaluationRequest(BaseModel):
@@ -28,6 +30,8 @@ class EvaluationRequest(BaseModel):
     fixture_viewer: str
     fixture_state: str
     transition: dict | None = None
+    model_mode: str = "recorded"
+    remaining_cost_usd: float | None = Field(default=None, gt=0)
 
 
 def _read_json(path: Path) -> dict:
@@ -45,12 +49,19 @@ def _checksum(value: dict) -> str:
 
 @router.post("/run")
 def run_case(payload: EvaluationRequest, authorization: str | None = Header(default=None)) -> dict:
+    global _real_requests, _real_spent_usd
     settings = get_settings()
     if settings.app_env != "staging" or not settings.eval_staging_enabled:
         raise HTTPException(status_code=404, detail="Not found")
     expected = "Bearer " + (settings.eval_staging_token or "")
     if not authorization or not hmac.compare_digest(authorization, expected):
         raise HTTPException(status_code=401, detail="Unauthorized")
+    if payload.model_mode not in {"recorded", "real"}:
+        raise HTTPException(status_code=400, detail="Unknown model mode")
+    if payload.model_mode == "real" and not settings.eval_real_enabled:
+        raise HTTPException(status_code=404, detail="Real evaluation disabled")
+    if payload.model_mode == "real" and payload.remaining_cost_usd is None:
+        raise HTTPException(status_code=400, detail="Real evaluation requires a client cost limit")
     assert settings.eval_cases_path and settings.eval_fixture_path and settings.eval_responses_path
     try:
         cases = _read_json(settings.eval_cases_path)
@@ -69,15 +80,32 @@ def run_case(payload: EvaluationRequest, authorization: str | None = Header(defa
         ):
             raise HTTPException(status_code=403, detail="Case is not allowlisted")
         if (
+            payload.model_mode == "recorded" and (
             not set(recorded).issubset(cases["cases"])
             or not isinstance(recorded.get(payload.case_id), str)
             or _checksum(recorded) != cases.get("recorded_sha256")
+            )
         ):
             raise ValueError("Recorded response set drift")
         with _execution_lock:
-            response = LocalAdapter().run(request, fixture, recorded)
+            if payload.model_mode == "real":
+                if _real_requests >= settings.eval_real_max_requests:
+                    raise HTTPException(status_code=429, detail="Real evaluation request limit reached")
+                worst_request_usd = settings.model_request_token_cap * max(
+                    settings.eval_input_usd_per_million, settings.eval_output_usd_per_million
+                ) / 1_000_000
+                if (_real_spent_usd + worst_request_usd > settings.eval_real_max_cost_usd
+                    or worst_request_usd > payload.remaining_cost_usd):
+                    raise HTTPException(status_code=429, detail="Real evaluation cost limit reached")
+                _real_requests += 1
+            response = LocalAdapter().run(
+                request, fixture, recorded,
+                **({"real_settings": settings} if payload.model_mode == "real" else {}),
+            )
+            if payload.model_mode == "real":
+                _real_spent_usd += response["generation_cost_usd"]
         response["target_environment"] = "staging"
-        response["pipeline_id"] = "rag-loaded-staging-recorded-v1"
+        response["pipeline_id"] = "rag-loaded-staging-" + payload.model_mode + "-v1"
         return response
     except HTTPException:
         raise

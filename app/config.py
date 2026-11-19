@@ -44,6 +44,11 @@ class Settings(BaseSettings):
     eval_fixture_path: Path | None = None
     eval_responses_path: Path | None = None
     eval_cases_path: Path | None = None
+    eval_real_enabled: bool = False
+    eval_real_max_requests: int = Field(default=0, ge=0, le=1000)
+    eval_real_max_cost_usd: float = Field(default=0, ge=0)
+    eval_input_usd_per_million: float = Field(default=0, ge=0)
+    eval_output_usd_per_million: float = Field(default=0, ge=0)
 
     static_dir: Path = BASE_DIR / "app" / "static"
     templates_dir: Path = BASE_DIR / "app" / "templates"
@@ -59,6 +64,13 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "Evaluation endpoint requires server-side fixture, responses and cases"
                 )
+        if self.eval_real_enabled:
+            if not self.eval_staging_enabled or self.eval_real_max_requests < 1:
+                raise ValueError("Real evaluation requires isolated staging and a request limit")
+            if not (self.openai_api_key or (self.model_api_url and self.model_api_key)):
+                raise ValueError("Real evaluation requires a configured model provider")
+            if not self.eval_input_usd_per_million or not self.eval_output_usd_per_million or not self.eval_real_max_cost_usd:
+                raise ValueError("Real evaluation requires generation price and cost limits")
         if self.app_env != "development" and (
             self.model_name == "local-stub"
             or (self.model_api_url and urlparse(self.model_api_url).hostname == "model-stub")

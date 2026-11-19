@@ -11,6 +11,17 @@ services:
       EVAL_FIXTURE_PATH: /evaluation/fixture.json
       EVAL_RESPONSES_PATH: /evaluation/responses.json
       EVAL_CASES_PATH: /evaluation/cases.json
+      EVAL_REAL_ENABLED: ${EVAL_REAL_ENABLED:-false}
+      EVAL_REAL_MAX_REQUESTS: ${EVAL_REAL_MAX_REQUESTS:-0}
+      EVAL_REAL_MAX_COST_USD: ${EVAL_REAL_MAX_COST_USD:-0}
+      EVAL_INPUT_USD_PER_MILLION: ${EVAL_INPUT_USD_PER_MILLION:-0}
+      EVAL_OUTPUT_USD_PER_MILLION: ${EVAL_OUTPUT_USD_PER_MILLION:-0}
+      MODEL_REQUEST_TOKEN_CAP: ${MODEL_REQUEST_TOKEN_CAP:-6000}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      MODEL_API_URL: ${MODEL_API_URL:-}
+      MODEL_API_KEY: ${MODEL_API_KEY:-}
+      MODEL_NAME: ${MODEL_NAME:-chat-model}
       LANGSMITH_TRACING: "false"
     volumes:
       - ${EVAL_BUNDLE_DIR:?Set the prepared synthetic bundle directory}:/evaluation:ro

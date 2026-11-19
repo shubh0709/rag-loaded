@@ -51,7 +51,7 @@ class LocalAdapter:
     project = "rag-loaded"
     contract_version = 1
 
-    def run(self, request: dict, fixture: dict, recorded: dict) -> dict:
+    def run(self, request: dict, fixture: dict, recorded: dict, *, real_settings=None) -> dict:
         case_id = request["case_id"]
         state = fixture["states"][request["fixture_state"]]
         viewer = request["fixture_viewer"]
@@ -68,6 +68,8 @@ class LocalAdapter:
         real_rerank = retrieval.rerank
         real_retrieve = retrieval.retrieve
         real_build = chat.build_context
+        real_generate = chat.generate
+        usage: dict = {}
 
         def rerank(query: str, items: list[dict]) -> list[dict]:
             trace["reranker_input"] = [_span(item) for item in items]
@@ -90,11 +92,18 @@ class LocalAdapter:
 
         def generate(messages: list[dict]) -> str:
             start = perf_counter()
-            output = recorded.get(case_id)
-            if not isinstance(output, str):
-                raise RuntimeError("Missing case-keyed recorded response")
-            stage_ms["generation"] = (perf_counter() - start) * 1000
-            return output
+            try:
+                if real_settings is None:
+                    output = recorded.get(case_id)
+                    if not isinstance(output, str):
+                        raise RuntimeError("Missing case-keyed recorded response")
+                    return output
+                # Keep the actual model call inside the same answer execution.
+                with patch.object(chat, "get_settings", return_value=real_settings):
+                    with patch.object(chat, "_eval_usage_hook", lambda value: usage.update(value), create=True):
+                        return real_generate(messages)
+            finally:
+                stage_ms["generation"] = (perf_counter() - start) * 1000
 
         def visible(user: Identity, pages: set[tuple[str, str, int]]):
             if (request.get("transition") or {}).get("point") == "before_response":
@@ -179,16 +188,22 @@ class LocalAdapter:
                 if trace["model_context"] is not None
                 else "not_applicable",
             },
-            "model_mode": "recorded",
+            "model_mode": "real" if real_settings is not None else "recorded",
             "target_environment": "local",
             "pipeline_id": "rag-loaded-local-v1",
             "prompt_sha256": sha256(chat.POLICY.encode()).hexdigest(),
-            "model_id": "case-keyed-recorded-v1",
+            "model_id": (real_settings.openai_model or real_settings.model_name)
+            if real_settings is not None else "case-keyed-recorded-v1",
             "corpus_snapshot": fixture["corpus_snapshot"],
             "permission_snapshot": fixture["permission_snapshot"],
             "parser_version": fixture["parser_version"],
             "chunker_version": fixture["chunker_version"],
             "embedding_model": fixture["embedding_model"],
-            "generation_cost_usd": 0.0,
+            "generation_cost_usd": (
+                (usage.get("prompt_tokens", 0) * real_settings.eval_input_usd_per_million
+                 + usage.get("completion_tokens", 0) * real_settings.eval_output_usd_per_million)
+                / 1_000_000
+            ) if real_settings is not None else 0.0,
             "judge_cost_usd": 0.0,
+            "usage": usage if real_settings is not None else {},
         }

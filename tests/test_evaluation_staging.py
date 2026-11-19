@@ -75,3 +75,37 @@ def test_evaluation_flag_forbidden_outside_staging(environment):
             database_url="postgresql://db",
             app_secret_key="s" * 32,
         )
+
+
+def test_real_profile_requires_server_gate_and_budgets(monkeypatch, tmp_path):
+    settings = _settings(tmp_path)
+    settings.eval_real_enabled = False
+    monkeypatch.setattr(evaluation, "get_settings", lambda: settings)
+    payload = _payload().model_copy(update={"model_mode": "real", "remaining_cost_usd": 1.0})
+    with pytest.raises(HTTPException) as denied:
+        evaluation.run_case(payload, authorization="Bearer " + "t" * 32)
+    assert denied.value.status_code == 404
+
+    settings.eval_real_enabled = True
+    settings.eval_real_max_requests = 1
+    settings.eval_real_max_cost_usd = 1.0
+    settings.eval_input_usd_per_million = 1.0
+    settings.eval_output_usd_per_million = 2.0
+    settings.model_request_token_cap = 1000
+    monkeypatch.setattr(evaluation, "_real_requests", 0)
+    monkeypatch.setattr(evaluation, "_real_spent_usd", 0.0)
+    with pytest.raises(HTTPException) as denied:
+        evaluation.run_case(payload.model_copy(update={"remaining_cost_usd": 0.001}),
+                            authorization="Bearer " + "t" * 32)
+    assert denied.value.status_code == 429
+
+    def fake_run(self, request, fixture, recorded, *, real_settings):
+        return {"generation_cost_usd": 0.001, "model_mode": "real"}
+
+    monkeypatch.setattr(evaluation.LocalAdapter, "run", fake_run)
+    response = evaluation.run_case(payload, authorization="Bearer " + "t" * 32)
+    assert response["target_environment"] == "staging"
+    assert response["model_mode"] == "real"
+    with pytest.raises(HTTPException) as denied:
+        evaluation.run_case(payload, authorization="Bearer " + "t" * 32)
+    assert denied.value.status_code == 429
