@@ -34,6 +34,52 @@ def list_tables(_identity: CurrentIdentity) -> JSONResponse:
     return _response({"tables": tables})
 
 
+@router.get("/schema")
+def read_schema(_identity: CurrentIdentity) -> JSONResponse:
+    """Return the actual public schema, including composite keys and partial indexes."""
+    with connect(admin=True) as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT table_name, column_name, data_type, udt_name, is_nullable, "
+            "column_default, ordinal_position FROM information_schema.columns "
+            "WHERE table_schema = 'public' ORDER BY table_name, ordinal_position"
+        )
+        columns = cur.fetchall()
+        cur.execute(
+            "SELECT con.conname, con.contype, src.relname, "
+            "ARRAY(SELECT a.attname FROM unnest(con.conkey) WITH ORDINALITY k(attnum, pos) "
+            "JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.attnum "
+            "ORDER BY k.pos), dst.relname, "
+            "ARRAY(SELECT a.attname FROM unnest(con.confkey) WITH ORDINALITY k(attnum, pos) "
+            "JOIN pg_attribute a ON a.attrelid = con.confrelid AND a.attnum = k.attnum "
+            "ORDER BY k.pos), pg_get_constraintdef(con.oid) "
+            "FROM pg_constraint con JOIN pg_class src ON src.oid = con.conrelid "
+            "JOIN pg_namespace ns ON ns.oid = src.relnamespace "
+            "LEFT JOIN pg_class dst ON dst.oid = con.confrelid "
+            "WHERE ns.nspname = 'public' AND con.contype IN ('p', 'u', 'f') "
+            "ORDER BY src.relname, con.contype, con.conname"
+        )
+        constraints = cur.fetchall()
+        cur.execute(
+            "SELECT tablename, indexname, indexdef FROM pg_indexes "
+            "WHERE schemaname = 'public' ORDER BY tablename, indexname"
+        )
+        indexes = cur.fetchall()
+    tables: dict[str, dict] = {}
+    for table, name, data_type, udt_name, nullable, default, _position in columns:
+        entry = tables.setdefault(table, {"name": table, "columns": [], "constraints": [], "indexes": []})
+        entry["columns"].append({"name": name, "type": udt_name if data_type == "USER-DEFINED" else data_type,
+                                 "nullable": nullable == "YES", "default": default})
+    for name, kind, table, source, target, referenced, definition in constraints:
+        if table in tables:
+            tables[table]["constraints"].append({"name": name, "kind": kind, "columns": source,
+                                                   "target": target, "referenced_columns": referenced,
+                                                   "definition": definition})
+    for table, name, definition in indexes:
+        if table in tables:
+            tables[table]["indexes"].append({"name": name, "definition": definition})
+    return _response({"tables": list(tables.values())})
+
+
 @router.get("/tables/{table}")
 def read_table(
     table: str,

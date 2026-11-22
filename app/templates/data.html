@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 
 {% block title %}{{ app_name }} · Data{% endblock %}
-{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/data.css') }}?v=4" />{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/data.css') }}?v=5" /><link rel="stylesheet" href="{{ url_for('static', path='css/schema.css') }}?v=7" />{% endblock %}
+{% block body_class %}{% if popout %}schema-popout{% endif %}{% if panel %} schema-panel-popout schema-panel-{{ panel }}{% endif %}{% endblock %}
 {% block main_class %}data-page{% endblock %}
 
 {% block content %}
@@ -9,9 +10,75 @@
   <p class="eyebrow">Local development</p>
   <h1>Postgres data</h1>
   <p class="lede">Browse every public table in the local database. This view is read only.</p>
+  <button id="schema-toggle" class="button button--primary" type="button" aria-expanded="false" aria-controls="schema-view">Explore schema and architecture</button>
 </section>
 
-<div class="data-browser">
+<section id="schema-view" class="schema-view" hidden aria-label="Database schema and architecture">
+  {% if panel %}<div class="schema-panel-window-bar card"><strong>{% if panel == 'inspector' %}Step and field details{% elif panel == 'overview' %}Architecture overview{% else %}Foreign key relationships{% endif %}</strong><div class="schema-panel-window-actions"><div class="schema-panel-window-zoom" role="group" aria-label="Window zoom"><button id="schema-panel-zoom-out" class="button button--ghost" type="button" aria-label="Zoom out">−</button><span id="schema-panel-zoom-label" aria-live="polite">100%</span><button id="schema-panel-zoom-in" class="button button--ghost" type="button" aria-label="Zoom in">+</button><button id="schema-panel-zoom-reset" class="button button--ghost" type="button">Reset view</button></div><button id="schema-panel-window-close" class="button button--ghost" type="button">Close window</button></div></div>{% endif %}
+  <div class="schema-intro card">
+    <div><p class="eyebrow">Live database structure</p><h2>Schema and relationships</h2>
+      <p>Move tables by their headers; arrows stay connected. Select fields to inspect their purpose and use.</p></div>
+    <div class="schema-window-actions">
+      <button id="schema-popout" class="button button--ghost" type="button">Open in new window</button>
+      <button id="schema-fullscreen" class="button button--ghost" type="button">Full screen</button>
+      <button id="schema-close" class="button button--ghost" type="button">{% if popout %}Back to Data{% else %}Back to table data{% endif %}</button>
+    </div>
+  </div>
+  <p id="schema-status" role="status" aria-live="polite">Loading schema…</p>
+  <div id="schema-content" hidden>
+    <div class="schema-toolbar card">
+      <label for="schema-flow">Flow</label><select id="schema-flow"><option value="">Choose a flow…</option></select>
+      <label for="schema-filter">Find table or field</label><input id="schema-filter" type="search" placeholder="Search schema" autocomplete="off" />
+      <label for="schema-mode" class="schema-mode-label">Connections</label>
+      <select id="schema-mode"><option value="focus">Focused view</option><option value="all">Whole schema</option><option value="flow" disabled>Selected flow</option></select>
+      <span id="schema-count"></span>
+      <button id="schema-zoom-out" class="button button--ghost" type="button" aria-label="Zoom out">−</button>
+      <span id="schema-zoom-label" aria-live="polite">100%</span>
+      <button id="schema-zoom-in" class="button button--ghost" type="button" aria-label="Zoom in">+</button>
+      <button id="schema-fit" class="button button--ghost" type="button">Reset view</button>
+      <button id="schema-reset-layout" class="button button--ghost" type="button">Reset positions</button>
+      <button id="schema-show-inspector" class="button button--ghost" type="button" hidden>Show details</button>
+      <button id="schema-show-overview" class="button button--ghost" type="button" hidden>Show overview</button>
+      <button id="schema-show-relationships" class="button button--ghost" type="button" hidden>Show relationships</button>
+    </div>
+    <div id="schema-flow-bar" class="schema-flow-bar card" hidden>
+      <div><span class="schema-panel-eyebrow">EXAMPLE WALKTHROUGH</span><h3 id="schema-flow-title"></h3><p id="schema-flow-summary"></p><small>Illustrative values highlight the key reads and writes; this is not a live transaction trace.</small></div>
+      <div class="schema-flow-controls"><button id="schema-flow-explain" class="button button--ghost" type="button">Open explanation</button><button id="schema-flow-practice" class="button button--ghost" type="button">Practice MCQs</button><button id="schema-flow-prev" class="button button--ghost" type="button">Previous</button><span id="schema-flow-position"></span><button id="schema-flow-next" class="button button--primary" type="button">Next step</button></div>
+    </div>
+    <p class="schema-gesture-hint">Drag a table header to arrange the diagram. Drag the background to pan. Hover or focus a field for its purpose, reads, and writes.</p>
+    <div class="schema-layout">
+      <div id="schema-viewport" class="schema-canvas-scroll" aria-label="Table relationship diagram">
+        <div id="schema-canvas" class="schema-canvas"><svg id="schema-lines" aria-hidden="true"></svg><div id="schema-tables" class="schema-tables"></div></div>
+      </div>
+      <div id="schema-inspector-shell" class="schema-inspector-shell">
+        <div class="schema-panel-toolbar"><strong>Step and field details</strong><div><button class="schema-panel-popout-button" data-panel-popout="inspector" type="button">Pop out</button><button id="schema-hide-inspector" class="schema-panel-popout-button" type="button">Hide</button></div></div>
+        <aside id="schema-details" class="card schema-details" aria-live="polite"></aside>
+      </div>
+    </div>
+    <details id="schema-overview-panel" class="card schema-overview" aria-labelledby="schema-overview-heading" {% if panel == 'overview' %}open{% endif %}>
+      <summary id="schema-overview-heading">How data moves through the system</summary>
+      <div class="schema-panel-actions"><button class="schema-panel-popout-button" data-panel-popout="overview" type="button">Pop out overview</button><button class="schema-panel-popout-button" data-panel-hide="overview" type="button">Hide</button></div>
+      <ol>
+        <li><strong>Identity:</strong> The application server verifies a session and membership, then uses the workspace ID as the tenant boundary.</li>
+        <li><strong>Connection:</strong> An owner completes OAuth. The server stores encrypted Atlassian tokens and the selected site.</li>
+        <li><strong>Import:</strong> The server or scheduler creates an import run and job. The worker claims the job, saves pages and per-page outcomes, and records a cursor for retries.</li>
+        <li><strong>Index:</strong> The worker normalizes each page, creates versioned chunks, and marks only the published version active.</li>
+        <li><strong>Answer:</strong> The application searches active chunks, checks source access, generates an answer, and saves the conversation and citations.</li>
+        <li><strong>Evaluate:</strong> Eligible answer traces are captured for time limited offline evaluation; the worker purges expired captures.</li>
+      </ol>
+      <p>Foreign key arrows show database enforced relationships. Workspace row level security protects tenant data; application checks also enforce viewer and connection ownership.</p>
+    </details>
+    <details id="schema-relationships-panel" class="card schema-relationships" aria-labelledby="schema-relationships-heading" {% if panel == 'relationships' %}open{% endif %}>
+      <summary id="schema-relationships-heading">Foreign key relationship list</summary>
+      <div class="schema-panel-actions"><button class="schema-panel-popout-button" data-panel-popout="relationships" type="button">Pop out relationships</button><button class="schema-panel-popout-button" data-panel-hide="relationships" type="button">Hide</button></div>
+      <div id="schema-edge-list"></div>
+      <p class="schema-relationship-note">Workspace IDs enforce tenant ownership. Some application joins, including the job to import run pairing, are conventions without database foreign keys.</p>
+    </details>
+  </div>
+  <div id="schema-field-tooltip" class="schema-field-tooltip" role="tooltip" hidden></div>
+</section>
+
+<div id="data-browser" class="data-browser">
   <aside class="card data-sidebar" aria-label="Database tables">
     <div class="data-sidebar-heading">
       <h2>Tables</h2>
@@ -61,5 +128,17 @@
   </section>
 </div>
 <div id="data-cell-preview" class="data-cell-preview" role="tooltip" hidden><pre></pre></div>
-<script src="{{ url_for('static', path='js/data.js') }}?v=3" defer></script>
+<script src="{{ url_for('static', path='js/schema-notes.js') }}?v=1" defer></script>
+<script src="{{ url_for('static', path='js/schema-flows.js') }}?v=2" defer></script>
+<script src="{{ url_for('static', path='js/schema-flow-guides-a.js') }}?v=1" defer></script>
+<script src="{{ url_for('static', path='js/schema-flow-guides-b.js') }}?v=1" defer></script>
+<script src="{{ url_for('static', path='js/schema-flow-guides-c.js') }}?v=1" defer></script>
+<script src="{{ url_for('static', path='js/schema-flow-explanations-a.js') }}?v=1" defer></script>
+<script src="{{ url_for('static', path='js/schema-flow-explanations-b.js') }}?v=1" defer></script>
+<script src="{{ url_for('static', path='js/schema-flow-explanations-c.js') }}?v=1" defer></script>
+<script src="{{ url_for('static', path='js/schema-flow-quizzes-a.js') }}?v=1" defer></script>
+<script src="{{ url_for('static', path='js/schema-flow-quizzes-b.js') }}?v=1" defer></script>
+<script src="{{ url_for('static', path='js/schema-flow-quizzes-c.js') }}?v=1" defer></script>
+<script src="{{ url_for('static', path='js/schema.js') }}?v=10" defer></script>
+{% if not popout %}<script src="{{ url_for('static', path='js/data.js') }}?v=3" defer></script>{% endif %}
 {% endblock %}

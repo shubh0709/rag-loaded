@@ -91,8 +91,10 @@ def chat_page(request: Request) -> HTMLResponse | RedirectResponse:
 
 
 @router.get("/data", include_in_schema=False, response_model=None)
-def data_page(request: Request) -> HTMLResponse | RedirectResponse:
+def data_page(request: Request, popout: bool = False, panel: str | None = None) -> HTMLResponse | RedirectResponse:
     if settings.app_env != "development":
+        raise HTTPException(status_code=404, detail="Not found")
+    if panel is not None and (not popout or panel not in {"inspector", "overview", "relationships"}):
         raise HTTPException(status_code=404, detail="Not found")
     try:
         identity, token = browser_identity(request)
@@ -101,7 +103,7 @@ def data_page(request: Request) -> HTMLResponse | RedirectResponse:
     response = templates.TemplateResponse(
         request=request,
         name="data.html",
-        context={"app_name": settings.app_name, "identity": identity},
+        context={"app_name": settings.app_name, "identity": identity, "popout": popout, "panel": panel},
         headers={"Cache-Control": "no-store"},
     )
     if token:

@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="{{ url_for('static', path='css/style.css') }}?v=3" />
     {% block head_extra %}{% endblock %}
   </head>
-  <body>
+  <body class="{% block body_class %}{% endblock %}">
     <header class="site-header">
       <div class="shell header-inner">
         <a class="brand" href="/">
