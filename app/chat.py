@@ -2,13 +2,14 @@
 
 import json
 import re
+from time import perf_counter
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
 import httpx
 from fastapi import HTTPException
 
-from app import operations, retrieval
+from app import evaluation_capture, operations, retrieval
 from app.config import get_settings
 from app.database import connect
 from app.identity import Identity, tenant_context
@@ -73,6 +74,16 @@ def _save(identity: Identity, conversation_id: UUID, question: str, result: dict
                 json.dumps(result["citations"]),
             ),
         )
+    capture = evaluation_capture.current.get()
+    if capture is not None:
+        try:
+            evaluation_capture.finish(identity, capture, result)
+        except Exception as exc:  # noqa: BLE001 - capture must not break chat
+            operations.logger.error(
+                "evaluation_capture_failed trace_id=%s error_type=%s",
+                capture.get("trace_id"),
+                type(exc).__name__,
+            )
     return {"conversation_id": str(conversation_id), **result}
 
 
@@ -220,11 +231,25 @@ def generate(messages: list[dict]) -> str:
             response.raise_for_status()
             payload = response.json()
             usage = payload.get("usage") or {}
+            capture = evaluation_capture.current.get()
+            if capture is not None and isinstance(usage, dict):
+                capture["usage"] = {
+                    key: usage[key]
+                    for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+                    if type(usage.get(key)) is int and usage[key] >= 0
+                }
             prompt_tokens = usage.get("prompt_tokens", 0) if isinstance(usage, dict) else 0
             completion_tokens = usage.get("completion_tokens", 0) if isinstance(usage, dict) else 0
             hook = globals().get("_eval_usage_hook")
             if hook is not None:
-                if not isinstance(usage, dict) or not {"prompt_tokens", "completion_tokens"} <= usage.keys() or type(prompt_tokens) is not int or type(completion_tokens) is not int or prompt_tokens < 0 or completion_tokens < 0:
+                if (
+                    not isinstance(usage, dict)
+                    or not {"prompt_tokens", "completion_tokens"} <= usage.keys()
+                    or type(prompt_tokens) is not int
+                    or type(completion_tokens) is not int
+                    or prompt_tokens < 0
+                    or completion_tokens < 0
+                ):
                     raise ValueError("Real evaluation requires valid provider usage")
                 hook({"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens})
             operations.event(
@@ -242,7 +267,24 @@ def generate(messages: list[dict]) -> str:
 def answer(identity: Identity, question: str, conversation_id: UUID | None = None) -> dict:
     cid = _conversation(identity, conversation_id)
     prior = _questions(identity, cid)
-    with operations.span("viewer_grant"):
+    capture = None
+    settings = get_settings()
+    enrolled = str(identity.workspace_id) in {
+        part.strip() for part in (getattr(settings, "eval_capture_tenant_ids", "") or "").split(",")
+    }
+    if getattr(settings, "eval_capture_enabled", False) and enrolled:
+        capture = evaluation_capture.start(identity, question, cid, prior)
+        capture["_started_monotonic"] = perf_counter()
+    token = evaluation_capture.current.set(capture)
+    try:
+        return _answer_impl(identity, question, cid, prior)
+    finally:
+        evaluation_capture.current.reset(token)
+
+
+def _answer_impl(identity: Identity, question: str, cid: UUID, prior: list[str]) -> dict:
+    capture = evaluation_capture.current.get()
+    with evaluation_capture.timed("viewer_grant"), operations.span("viewer_grant"):
         has_grant = retrieval.has_viewer_grant(identity)
     if not has_grant:
         operations.event("viewer_grant_unavailable")
@@ -256,10 +298,18 @@ def answer(identity: Identity, question: str, conversation_id: UUID | None = Non
                 "citations": [],
             },
         )
-    with operations.span("retrieval"):
+    with evaluation_capture.timed("retrieval"), operations.span("retrieval"):
         evidence = retrieval.retrieve(identity, question)
-    with operations.span("context_build", evidence_count=len(evidence), history_count=len(prior)):
+    with (
+        evaluation_capture.timed("context_build"),
+        operations.span("context_build", evidence_count=len(evidence), history_count=len(prior)),
+    ):
         messages, selected = build_context(question, prior, evidence)
+    if capture is not None:
+        capture["selected"] = [
+            {"id": item["id"], **evaluation_capture.source(item)} for item in selected
+        ]
+        capture["model_context"] = messages
     if not selected:
         return _save(
             identity,
@@ -275,7 +325,7 @@ def answer(identity: Identity, question: str, conversation_id: UUID | None = Non
             },
         )
     try:
-        with operations.span("generation"):
+        with evaluation_capture.timed("generation"), operations.span("generation"):
             output = generate(messages)
     except (RuntimeError, httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
         return _save(
@@ -322,7 +372,10 @@ def answer(identity: Identity, question: str, conversation_id: UUID | None = Non
         if f"[{item['id']}]" in ids
     ]
     cited_pages = {(item["cloud_id"], item["page_id"], item["version"]) for item in citations}
-    with operations.span("final_permission_check", cited_page_count=len(cited_pages)):
+    with (
+        evaluation_capture.timed("final_permission_check"),
+        operations.span("final_permission_check", cited_page_count=len(cited_pages)),
+    ):
         citations_visible = retrieval.visible_pages(identity, cited_pages) == cited_pages
     if not citations_visible:
         return _save(

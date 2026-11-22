@@ -1,7 +1,7 @@
 """Tenant-scoped hybrid retrieval with live viewer authorization before reranking."""
 
-from datetime import UTC, datetime
 import re
+from datetime import UTC, datetime
 from urllib.parse import quote
 
 import httpx
@@ -97,6 +97,7 @@ def _candidates(identity: Identity, query: str, cloud_ids: list[str] | None) -> 
                 row[0],
                 dict(
                     page_id=row[1],
+                    chunk_id=str(row[0]),
                     title=row[2],
                     version=row[3],
                     heading_path=row[4],
@@ -140,11 +141,7 @@ def _viewer_grants(identity: Identity) -> dict[str, bytes]:
     if renewed:
         rows = _viewer_grant_rows(identity)
         now = datetime.now(UTC)
-    return {
-        cloud_id: encrypted
-        for _, cloud_id, encrypted, expires_at in rows
-        if expires_at > now
-    }
+    return {cloud_id: encrypted for _, cloud_id, encrypted, expires_at in rows if expires_at > now}
 
 
 def has_viewer_grant(identity: Identity) -> bool:
@@ -203,6 +200,8 @@ def _can_view(cloud_id: str, page_id: str, token: str) -> bool:
 
 
 def retrieve(identity: Identity, query: str, cloud_ids: list[str] | None = None) -> list[dict]:
+    from app import evaluation_capture
+
     with operations.span("candidates"):
         candidates = _candidates(identity, query, cloud_ids)
     grants = _viewer_grants(identity)
@@ -225,6 +224,13 @@ def retrieve(identity: Identity, query: str, cloud_ids: list[str] | None = None)
             if checked[key]:
                 authorized.append(item)
     operations.event("permission_result", checked=len(checked), authorized=len(authorized))
+    capture = evaluation_capture.current.get()
+    if capture is not None:
+        capture["authorized_sources"] = [
+            {"cloud_id": cloud, "page_id": page}
+            for cloud, page in sorted({(item["cloud_id"], item["page_id"]) for item in authorized})
+        ]
+        capture["reranker_input"] = [evaluation_capture.source(item) for item in authorized]
     with operations.span("rerank"):
         ranked = rerank(query, authorized)
     # One result per page gives diverse evidence and avoids duplicate source text.
@@ -237,4 +243,6 @@ def retrieve(identity: Identity, query: str, cloud_ids: list[str] | None = None)
             results.append({k: v for k, v in item.items() if k != "fusion_score"})
         if len(results) == 10:
             break
+    if capture is not None:
+        capture["ranked"] = [evaluation_capture.source(item) for item in results]
     return results

@@ -347,7 +347,14 @@ def disconnect(identity: Identity, connection_id: UUID) -> bool:
             "DELETE FROM connections WHERE id = %s AND user_id = %s",
             (connection_id, identity.user_id),
         )
-        return cur.rowcount == 1
+        disconnected = cur.rowcount == 1
+        if disconnected:
+            # A capture may contain page text from this connection.
+            cur.execute(
+                "DELETE FROM evaluation_captures WHERE tenant_id = %s",
+                (identity.workspace_id,),
+            )
+        return disconnected
 
 
 def quarantine(connection_id: UUID) -> None:

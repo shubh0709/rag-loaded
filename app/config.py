@@ -2,6 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlparse
+from uuid import UUID
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -49,12 +50,25 @@ class Settings(BaseSettings):
     eval_real_max_cost_usd: float = Field(default=0, ge=0)
     eval_input_usd_per_million: float = Field(default=0, ge=0)
     eval_output_usd_per_million: float = Field(default=0, ge=0)
+    eval_capture_enabled: bool = False
+    eval_capture_tenant_ids: str | None = None
+    eval_capture_retention_days: int = Field(default=7, ge=1, le=90)
 
     static_dir: Path = BASE_DIR / "app" / "static"
     templates_dir: Path = BASE_DIR / "app" / "templates"
 
     @model_validator(mode="after")
     def validate_deployment(self) -> "Settings":
+        if self.eval_capture_enabled:
+            if not self.eval_capture_tenant_ids:
+                raise ValueError("Evaluation capture requires an explicit tenant allowlist")
+            try:
+                if not all(part.strip() for part in self.eval_capture_tenant_ids.split(",")):
+                    raise ValueError("Empty tenant ID")
+                for part in self.eval_capture_tenant_ids.split(","):
+                    UUID(part.strip())
+            except ValueError as exc:
+                raise ValueError("Evaluation capture tenant IDs must be UUIDs") from exc
         if self.eval_staging_enabled:
             if self.app_env != "staging":
                 raise ValueError("Evaluation endpoint is staging-only")
@@ -69,7 +83,11 @@ class Settings(BaseSettings):
                 raise ValueError("Real evaluation requires isolated staging and a request limit")
             if not (self.openai_api_key or (self.model_api_url and self.model_api_key)):
                 raise ValueError("Real evaluation requires a configured model provider")
-            if not self.eval_input_usd_per_million or not self.eval_output_usd_per_million or not self.eval_real_max_cost_usd:
+            if (
+                not self.eval_input_usd_per_million
+                or not self.eval_output_usd_per_million
+                or not self.eval_real_max_cost_usd
+            ):
                 raise ValueError("Real evaluation requires generation price and cost limits")
         if self.app_env != "development" and (
             self.model_name == "local-stub"

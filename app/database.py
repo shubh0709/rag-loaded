@@ -4,7 +4,7 @@ from psycopg.conninfo import conninfo_to_dict
 
 from app.config import get_settings
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 
 def connect(*, admin: bool = False):

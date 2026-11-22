@@ -479,6 +479,9 @@ def process_claimed(run_id: UUID, attempt: int) -> None:
                                 WHERE o.run_id = %s AND o.page_id = p.page_id)""",
                 (tenant_id, connection_id, spaces, run_id),
             )
+            if cur.rowcount:
+                # A deleted page may still appear inside an old model context.
+                cur.execute("DELETE FROM evaluation_captures WHERE tenant_id = %s", (tenant_id,))
             cur.execute(
                 """INSERT INTO sync_schedules (tenant_id, connection_id, space_ids, next_run_at)
                 VALUES (%s, %s, %s, now() + interval '30 minutes')

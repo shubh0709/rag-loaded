@@ -4,6 +4,8 @@
 
 The production Confluence RAG design is in [docs/architecture.md](docs/architecture.md), with [acceptance criteria](docs/spec.md), the [evaluation and metric contract](docs/evaluation-and-metrics.md), and [ordered delivery tickets](docs/tickets.md). The running application supports Confluence connections, imports, and chat. In development, the browser gets its own workspace automatically; staging and production still require account sign-in.
 
+For approved live-traffic evaluation, see [production answer capture](docs/production-evaluation-capture.md). It stores the exact selected chunks, model input, answer, and citations in tenant-scoped Postgres for an explicit export to RAG Evaluation.
+
 A small FastAPI service that serves **both** a JSON API and a server-rendered
 HTML/CSS frontend from a single process. No bundler, no SPA framework, no CORS
 setup — just FastAPI, Jinja2, and hand-written CSS.

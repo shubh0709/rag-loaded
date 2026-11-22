@@ -36,6 +36,7 @@ def migrate() -> None:
                 6: "sync",
                 7: "chat",
                 8: "source_modified",
+                9: "evaluation_capture",
             }[version]
             migration = MIGRATIONS / f"{version:04d}_{name}.sql"
             for statement in migration.read_text().split(";"):
@@ -99,7 +100,18 @@ def finish(job_id: UUID, attempt: int) -> None:
 
 
 def worker() -> None:
+    last_capture_purge = 0.0
     while True:
+        if time.monotonic() - last_capture_purge >= 86400:
+            from app.evaluation_capture import purge_expired
+
+            try:
+                purge_expired()
+            except Exception as exc:  # noqa: BLE001 - keep the job worker available
+                operations.logger.error(
+                    "evaluation_capture_purge_failed error_type=%s", type(exc).__name__
+                )
+            last_capture_purge = time.monotonic()
         claimed = claim()
         if claimed is None:
             from app.imports import schedule_due
