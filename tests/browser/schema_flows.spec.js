@@ -91,7 +91,7 @@ test('schema flow traces ordered tables, changed fields, and example values', as
   await relationships.close();
 });
 
-test('flow MCQs hide feedback until a five-question level is submitted', async ({ page }) => {
+test('flow MCQs hide feedback until a ten-question level is submitted', async ({ page }) => {
   await page.goto('/data');
   await page.getByRole('button', { name: 'Explore schema and architecture' }).click();
   await page.locator('#schema-flow').selectOption('compute-a-chunk-embedding');
@@ -101,7 +101,8 @@ test('flow MCQs hide feedback until a five-question level is submitted', async (
   ]);
   await expect(practice).toHaveURL(/practice=1/);
   await expect(practice.locator('.schema-flow-quiz')).toHaveAttribute('open', '');
-  await expect(practice.locator('.schema-quiz-question')).toHaveCount(15);
+  await expect(practice.locator('.schema-quiz-question')).toHaveCount(30);
+  await expect(practice.locator('.schema-quiz-progress')).toContainText('0 of 30 answered');
   await expect(practice.locator('.schema-quiz-feedback')).toHaveCount(0);
   await expect(practice.locator('.schema-quiz-option.is-correct')).toHaveCount(0);
 
@@ -114,16 +115,20 @@ test('flow MCQs hide feedback until a five-question level is submitted', async (
   });
   for (const level of positions) {
     const counts = [0, 1, 2, 3].map(position => level.filter(value => value === position).length).sort();
-    expect(counts).toEqual([1, 1, 1, 2]);
+    expect(counts).toEqual([2, 2, 3, 3]);
   }
 
   for (const level of await practice.locator('.schema-quiz-level').all()) {
     for (const question of await level.locator('.schema-quiz-question').all()) await question.locator('.schema-quiz-option').first().click();
     await expect(level.locator('.schema-quiz-feedback')).toHaveCount(0);
     await level.locator('.schema-quiz-check').click();
-    await expect(practice.locator('.schema-quiz-feedback')).toHaveCount((await practice.locator('.schema-quiz-level-score').count()) * 5);
+    await expect(practice.locator('.schema-quiz-feedback')).toHaveCount((await practice.locator('.schema-quiz-level-score').count()) * 10);
   }
   await expect(practice.locator('.schema-quiz-results')).toBeVisible();
+  await expect(practice.locator('.schema-quiz-results h4')).toContainText('/ 30');
   await expect(practice.locator('.schema-quiz-feedback.is-incorrect').first()).toContainText('Correct answer:');
+  await practice.locator('.schema-quiz-restart').click();
+  await expect(practice.locator('.schema-quiz-progress')).toContainText('0 of 30 answered');
+  await expect(practice.locator('.schema-quiz-feedback')).toHaveCount(0);
   await practice.close();
 });

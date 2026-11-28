@@ -303,21 +303,820 @@
     }
   };
 
+  // Basic options are written as complete hypotheses about the actor and rows.
+  // Their order is [correct, distractor 1, distractor 2, distractor 3].
+  const basicOptions = {
+    'restore-a-page-that-returns': [
+      [
+        'The import worker upserts the fetched source into imported_pages before rebuilding its searchable index.',
+        'The import worker updates an earlier import_page_outcomes row instead of persisting this run’s fetched source.',
+        'The import worker deletes removed_pages first, before it has stored or indexed the returning source.',
+        'The import worker reactivates an old document_versions row instead of indexing the newly fetched source.'
+      ],
+      [
+        'Retrieval checks removed_pages for the source tombstone and withholds its chunks until restoration clears that row.',
+        'Retrieval treats the previous import_runs cursor as the marker that suppresses this source page.',
+        'Retrieval uses an older import_page_outcomes status as the permanent exclusion for this page.',
+        'Retrieval treats imported_pages.updated_at as a removal marker rather than checking removed_pages.'
+      ],
+      [
+        'After source and index writes succeed, the import worker deletes the matching removed_pages tombstone.',
+        'After reimport, the import worker only changes removed_pages.removed_at and leaves retrieval exclusion in place.',
+        'After reimport, the import worker keeps removed_pages until another complete scan confirms the page.',
+        'After reimport, the import worker adds an inactive flag to removed_pages instead of deleting the row.'
+      ],
+      [
+        'The claimed import worker uses the connection grant to fetch Confluence and rebuild imported_pages and index rows.',
+        'The scheduler fetches page content while creating the next sync_schedules entry and rebuilds the index itself.',
+        'The viewer’s browser fetches Confluence content during chat and writes the restored imported_pages row.',
+        'A database trigger fetches Confluence after removed_pages changes and publishes the replacement document_versions row.'
+      ],
+      [
+        'Retrieval requires an active indexed version and a current page-access check using that viewer’s own grant.',
+        'Retrieval accepts a completed import_runs row and the worker’s grant as authorization for every viewer.',
+        'Retrieval accepts an imported outcome and the source owner’s connection grant without checking this viewer.',
+        'Retrieval accepts a recent citation and active chunk even when the current viewer cannot access the page.'
+      ]
+    ],
+    'complete-a-successful-full-scan': [
+      [
+        'The import worker completes import_runs only after every selected space is exhausted and no page outcome failed.',
+        'The import worker completes import_runs as soon as one selected space yields its first valid page.',
+        'The import worker completes import_runs once the jobs lease has lasted sixty seconds, regardless of coverage.',
+        'The import worker completes import_runs whenever sync_schedules has a row for that connection.'
+      ],
+      [
+        'The import worker recounts imported and failed pages from this run’s import_page_outcomes rows at finalization.',
+        'The import worker trusts import_runs progress counters without recounting per-page outcomes before finalization.',
+        'The import worker counts active document_chunks and treats that as the number of imported pages.',
+        'The import worker asks Confluence for the selected spaces’ total page count instead of reading outcomes.'
+      ],
+      [
+        'A clean scan updates sync_schedules with selected spaces and a future next_run_at for recurring work.',
+        'A clean scan resets import_runs to pending with a fresh cursor rather than closing this run.',
+        'A clean scan claims a new jobs lease immediately rather than recording the next scheduled due time.',
+        'A clean scan stores the next due time on import_page_outcomes rows for each page.'
+      ],
+      [
+        'The worker marks the paired jobs row done and clears its lease when import_runs completes successfully.',
+        'The worker returns jobs to pending and extends its lease after the full scan completes.',
+        'The worker marks jobs failed and resets attempts even though the scan completed without failed pages.',
+        'The worker leaves jobs running with a new cursor after all selected spaces are exhausted.'
+      ],
+      [
+        'The worker reconciles imported_pages in selected spaces that lack an import_page_outcomes observation in this clean run.',
+        'The worker removes every imported_pages row whose chunks did not appear in the current search result.',
+        'The worker removes every imported_pages row whose title differs from an earlier import result.',
+        'The worker reconciles imported_pages outside the selected spaces even though this scan never observed them.'
+      ]
+    ],
+    'run-lexical-search': [
+      [
+        'The application server matches question terms against each active document_chunks.search_vector in the lexical SQL branch.',
+        'The application server uses cosine distance between embeddings as the lexical match test for document_chunks.',
+        'The application server matches only imported_pages titles and ignores the document_chunks search vector.',
+        'The application server reads import_page_outcomes for matching terms instead of searching indexed chunk text.'
+      ],
+      [
+        'The application server reads document_chunks and ranks matches; this search does not update chunk rows.',
+        'The application server rewrites document_chunks.search_vector for every chunk matching the viewer’s question.',
+        'The application server marks matching document_chunks active as part of the read-time lexical search.',
+        'The application server stores a new rank column value on each document_chunks row it returns.'
+      ],
+      [
+        'The lexical SQL branch orders document_chunks by full-text rank and uses chunk ID to break ties.',
+        'The lexical SQL branch chooses the newest imported_pages row before comparing any matching chunk rank.',
+        'The lexical SQL branch chooses the shortest document_chunks passage and then breaks ties by page ID.',
+        'The lexical SQL branch orders document_chunks by vector distance and uses source title to break ties.'
+      ],
+      [
+        'The query excludes chunks whose document_versions row is inactive or whose source has a removed_pages tombstone.',
+        'The query excludes every chunk from a connection whose latest import_runs row is partial.',
+        'The query excludes chunks when another cloud site has a viewer-owned connections grant.',
+        'The query excludes chunks whenever sync_schedules contains a pending future crawl for their space.'
+      ],
+      [
+        'Before display, the application server checks a viewer-owned connections grant and live permission for the page.',
+        'Before display, the application server accepts the importer’s connections grant as permission for this viewer.',
+        'Before display, the application server writes the candidate rank to document_chunks as proof of authorization.',
+        'Before display, the application server puts the ranked chunk in the prompt without a viewer access check.'
+      ]
+    ],
+    'run-semantic-vector-search': [
+      [
+        'The application server embeds the viewer question into a transient 384-dimensional vector before querying document_chunks.',
+        'The application server recomputes every stored document_chunks embedding before comparing it with the question.',
+        'The application server persists a full-text search_vector for the viewer question as a new chunk row.',
+        'The application server stores a permanent cosine-distance score beside each document_chunks embedding.'
+      ],
+      [
+        'The vector SQL compares the query against active document_chunks written with the current embedding model.',
+        'The vector SQL also compares superseded document_versions chunks because their vectors might be closer.',
+        'The vector SQL combines document_chunks embeddings from every model without checking embedding_model.',
+        'The vector SQL restricts document_chunks to pages seen in the most recent import_runs row.'
+      ],
+      [
+        'The application server reads stored document_chunks embeddings and leaves their vector values unchanged.',
+        'The application server refreshes each stored document_chunks vector on every viewer search request.',
+        'The application server replaces document_chunks embeddings with the current question vector during comparison.',
+        'The application server writes the query-to-chunk distance onto every document_chunks row it evaluates.'
+      ],
+      [
+        'The pgvector cosine-distance operator orders document_chunks embeddings by closeness to the query vector.',
+        'The PostgreSQL full-text ts_rank_cd score orders document_chunks by semantic vector distance.',
+        'The imported_pages update timestamp determines which document_chunks embedding is closest to the question.',
+        'The document_chunks.token_count field determines semantic distance without reading the stored vector.'
+      ],
+      [
+        'The application server applies active-source gates and live viewer access checks before exposing a vector candidate.',
+        'The application server exposes any document_chunks row appearing in the first fifty vector matches.',
+        'The application server trusts the importer’s active connections grant as access for the current viewer.',
+        'The application server shows a vector candidate as soon as document_versions is active, without live access.'
+      ]
+    ],
+    'suppress-a-removed-page': [
+      [
+        'Retrieval sees a matching removed_pages row and withholds every chunk from that source page.',
+        'Retrieval treats removed_pages as a request to create a replacement document_chunks row immediately.',
+        'Retrieval shows the removed page with a warning while still returning its old document_chunks text.',
+        'Retrieval reopens the previous import_runs row when removed_pages identifies a missing source.'
+      ],
+      [
+        'The application server filters document_chunks through removed_pages without writing to either table during search.',
+        'The application server clears document_chunks content for each removed_pages match during the search request.',
+        'The application server marks an old document_versions row active whenever its page has a tombstone.',
+        'The application server inserts import_page_outcomes rows for tombstoned candidates during retrieval.'
+      ],
+      [
+        'The application server matches removed_pages to a candidate by tenant, connection, and page ID.',
+        'The application server matches removed_pages by cloud site, page ID, and source version alone.',
+        'The application server matches removed_pages by tenant, page ID, and document_chunks ordinal.',
+        'The application server matches removed_pages by import run, connection, and page ID.'
+      ],
+      [
+        'A removed_pages match excludes the source before lexical rank can make its chunks visible.',
+        'A high lexical score overrides removed_pages and returns a source despite its removal marker.',
+        'A close embedding lets document_chunks bypass removed_pages after lexical and vector scores agree.',
+        'A completed import_runs row lets retrieval ignore removed_pages for its formerly selected spaces.'
+      ],
+      [
+        'A removed_pages tombstone also blocks stale document_chunks that remain visible during cleanup.',
+        'A removed_pages tombstone keeps the last source HTML so retries can skip Confluence fetches.',
+        'A removed_pages tombstone replaces every document_versions active flag in the search query.',
+        'A removed_pages tombstone records each page observed during the current worker batch.'
+      ]
+    ],
+    'check-viewer-source-access': [
+      [
+        'The application server uses the current viewer’s active connections grant for the same Atlassian cloud site.',
+        'The application server accepts any worker’s connections grant in the tenant for this viewer.',
+        'The application server uses the importer’s connections grant even when the viewer lacks one.',
+        'The application server relies on a conversation owner’s earlier grant instead of the current viewer’s.'
+      ],
+      [
+        'The application server calls Atlassian with the viewer grant to confirm the page is visible now.',
+        'The application server calls Atlassian to increase a stored document_chunks ranking score before disclosure.',
+        'The application server calls Atlassian to confirm only the importer’s historical page access.',
+        'The application server calls Atlassian to append import_page_outcomes to the current worker run.'
+      ],
+      [
+        'The application server accepts only an active document_versions row for the currently indexed source page.',
+        'The application server accepts any document_versions row cited by an earlier answer, even if inactive.',
+        'The application server always chooses the earliest document_versions row for the source connection.',
+        'The application server lets the browser select which document_versions row authorizes the candidate.'
+      ],
+      [
+        'The application server rejects a candidate with a matching removed_pages row before returning its text.',
+        'The application server returns a tombstoned candidate when its document_chunks embedding is sufficiently close.',
+        'The application server returns a tombstoned candidate with a stale-source warning and its old text.',
+        'The application server inserts a new import_page_outcomes row when retrieval meets a tombstone.'
+      ],
+      [
+        'The application server filters readable evidence for this request without changing document_chunks text.',
+        'The application server rewrites document_chunks text after each live viewer permission check.',
+        'The application server updates document_chunks source offsets after each live Atlassian response.',
+        'The application server marks every checked document_chunks row active regardless of permission result.'
+      ]
+    ],
+    'answer-a-first-chat-question': [
+      [
+        'The chat server creates a conversations row owned by this viewer within the current workspace.',
+        'The chat server inserts conversation_turns without a parent conversations row or viewer ownership.',
+        'The chat server creates one shared conversations row for all members of the workspace.',
+        'The chat server reuses a conversations row owned by another viewer in the workspace.'
+      ],
+      [
+        'The chat server inserts question, answer, status, and citations into a new conversation_turns row.',
+        'The chat server writes the first question and answer directly into the conversations owner row.',
+        'The chat server overwrites a previous conversation_turns row when storing the first answer.',
+        'The chat server creates another conversations row for every turn instead of appending to the thread.'
+      ],
+      [
+        'The chat server grounds factual claims in selected Confluence passages authorized for this viewer now.',
+        'The chat server relies on uncited model memory when the workspace has indexed Confluence pages.',
+        'The chat server may use every indexed document_chunks row regardless of current page permission.',
+        'The chat server treats an earlier answer as fresh evidence without rechecking its source page.'
+      ],
+      [
+        'The chat server accepts S1 only if that label was supplied and its page remains visible.',
+        'The chat server accepts S1 whenever the same label appeared in an older conversation turn.',
+        'The chat server accepts S1 if retrieval ranked its page, even though it was not selected.',
+        'The chat server accepts S1 when another viewer’s connections grant allows that page.'
+      ],
+      [
+        'The chat server saves a safe conversation_turns fallback with an insufficient-evidence status.',
+        'The chat server saves an uncited model-memory answer as grounded in conversation_turns.',
+        'The chat server deletes conversations before responding because retrieval returned no passages.',
+        'The chat server skips conversation_turns persistence whenever authorized retrieval returns no evidence.'
+      ]
+    ],
+    'answer-a-follow-up-question': [
+      [
+        'The chat server verifies conversations belongs to this viewer and workspace before appending another turn.',
+        'The chat server appends only when conversations contains exactly one earlier turn for that thread.',
+        'The chat server appends only when the previous conversation_turns row cited an active page.',
+        'The chat server treats a workspace connections grant as sufficient proof of conversation ownership.'
+      ],
+      [
+        'The chat server inserts one new conversation_turns row under the existing viewer-owned conversations row.',
+        'The chat server creates a second conversations row for the follow-up instead of adding a turn.',
+        'The chat server overwrites the previous conversation_turns answer with the new follow-up result.',
+        'The chat server replaces every earlier conversation_turns row when it receives a follow-up.'
+      ],
+      [
+        'The chat server reads a bounded set of recent conversation_turns questions to interpret the follow-up.',
+        'The chat server copies an earlier conversation_turns answer into the prompt as fresh source evidence.',
+        'The chat server marks old conversation_turns citations active without rechecking source permissions.',
+        'The chat server rewrites all earlier conversation_turns questions before running retrieval again.'
+      ],
+      [
+        'The chat server retrieves new passages and checks the viewer’s current grant and page access.',
+        'The chat server reuses the prior conversation_turns answer without checking its cited page again.',
+        'The chat server includes every document_chunks row once mentioned in the original conversation.',
+        'The chat server accepts any page the import worker observed in a recent run.'
+      ],
+      [
+        'The chat server reads conversations for ownership and normally leaves that thread row unchanged.',
+        'The chat server changes conversations.user_id to the current viewer when processing the follow-up.',
+        'The chat server stores the complete model prompt inside conversations instead of a new turn.',
+        'The chat server writes the new answer and citations into conversations rather than conversation_turns.'
+      ]
+    ],
+    'recheck-chat-history-citations': [
+      [
+        'The chat server rechecks citations because source grants and page visibility may have changed since saving.',
+        'The chat server reranks saved citations by relevance before returning the same old answer text.',
+        'The chat server generates a fresh model answer for every stored conversation_turns row opened in history.',
+        'The chat server compares every old answer with new document_chunks rankings before showing history.'
+      ],
+      [
+        'The chat server reads conversation_turns only after conversations matches this workspace and current viewer.',
+        'The chat server reads conversation_turns whenever the thread contains one successful historical citation.',
+        'The chat server reads conversation_turns when conversations matches the workspace, regardless of viewer.',
+        'The chat server checks active document_versions as a substitute for verifying conversations ownership.'
+      ],
+      [
+        'The chat server redacts that turn in the response and returns no citations, leaving conversation_turns unchanged.',
+        'The chat server permanently overwrites conversation_turns.answer whenever a citation cannot be reopened.',
+        'The chat server deletes the whole conversations thread after one cited source becomes unavailable.',
+        'The chat server returns the historical answer text but hides only the source title in the response.'
+      ],
+      [
+        'Opening history reads conversation_turns and validates cited pages without inserting a new chat turn.',
+        'Opening history inserts one conversation_turns row for every citation in the old answer.',
+        'Opening history turns the old answer into a new question and saves another conversation_turns row.',
+        'Opening history saves every page permission check as a separate conversation_turns row.'
+      ],
+      [
+        'The chat server requires the exact document_versions version recorded in the saved citation.',
+        'The chat server lets a newer document_versions row authorize a citation to an older page version.',
+        'The chat server picks any currently visible document_versions row for the page, regardless of citation version.',
+        'The chat server substitutes whichever document_versions row was active when the thread was opened.'
+      ]
+    ],
+    'capture-an-answer-trace': [
+      [
+        'The chat server stores evaluation_captures to inspect the evidence and model path of an answer offline.',
+        'The chat server reads evaluation_captures to choose source passages for future ordinary chat retrieval.',
+        'The chat server writes evaluation_captures as a grant that restores access to earlier cited pages.',
+        'The chat server uses evaluation_captures instead of saving a normal conversation_turns result.'
+      ],
+      [
+        'The chat server commits the conversation_turns result before attempting the optional evaluation_captures insert.',
+        'The chat server commits evaluation_captures before saving the conversation_turns answer shown to the viewer.',
+        'The chat server treats its in-memory selected-source snapshot as a committed database row.',
+        'The chat server treats its in-memory model context as the committed conversation_turns result.'
+      ],
+      [
+        'The offline evaluator reads evaluation_captures.payload for request-time evidence, context, timing, and model details.',
+        'The offline evaluator reads only conversation_turns.citations to reconstruct the complete model context.',
+        'The offline evaluator reads document_versions text as the exact trace captured for that answer.',
+        'The offline evaluator reads import_page_outcomes.error as the saved prompt and source snapshot.'
+      ],
+      [
+        'The chat server attempts evaluation_captures only when capture is enabled and this tenant is enrolled.',
+        'The chat server captures every answered conversation_turns row without checking feature configuration.',
+        'The chat server captures all tenants when the feature is enabled, even without enrollment.',
+        'The chat server captures an enrolled tenant even when capture is disabled globally.'
+      ],
+      [
+        'The evaluation_captures payload includes selected evidence, prompt context, timings, and model identifiers.',
+        'The evaluation_captures payload duplicates only the final conversation_turns question and answer strings.',
+        'The evaluation_captures payload stores only final citations without selected source snapshots.',
+        'The evaluation_captures payload records only stage durations and omits the evidence used by the answer.'
+      ]
+    ],
+    'export-captures-for-evaluation': [
+      [
+        'An operator invokes the evaluation CLI to export evaluation_captures for one explicit tenant.',
+        'A browser history request automatically exports evaluation_captures for the current viewer.',
+        'The queue worker exports evaluation_captures payloads while running its daily expiry maintenance.',
+        'The chat server exports evaluation_captures after every saved conversation_turns answer.'
+      ],
+      [
+        'The operator CLI runs a tenant and time filtered SELECT of evaluation_captures.payload.',
+        'The operator CLI updates evaluation_captures.expires_at to extend retention during export.',
+        'The operator CLI deletes each evaluation_captures row after writing it to disk.',
+        'The operator CLI inserts a new conversation_turns row for every exported capture.'
+      ],
+      [
+        'The operator CLI writes one evaluation_captures JSON payload per line in a new local file.',
+        'The operator CLI writes all evaluation_captures payloads into one large JSON document.',
+        'The operator CLI converts each evaluation_captures payload to a CSV record before writing.',
+        'The operator CLI creates a separate JSON file for each conversation trace in the export.'
+      ],
+      [
+        'The SELECT keeps evaluation_captures matching tenant, creation cutoff, and a future expires_at.',
+        'The SELECT includes every unexpired evaluation_captures row from all workspaces.',
+        'The SELECT includes all tenant evaluation_captures rows even after their expiry.',
+        'The SELECT includes tenant evaluation_captures created before the requested since cutoff.'
+      ],
+      [
+        'The operator CLI serializes stored evaluation_captures snapshots without rerunning retrieval or generation.',
+        'The operator CLI refetches every cited Confluence page before exporting the saved capture.',
+        'The operator CLI asks the model to regenerate each answer before writing its capture.',
+        'The operator CLI recomputes all document_chunks vectors before exporting any capture payload.'
+      ]
+    ],
+    'purge-expired-captures': [
+      [
+        'The queue worker deletes evaluation_captures rows whose stored expires_at is at or before database now().',
+        'The queue worker deletes evaluation_captures solely because their created_at passed a fixed global cutoff.',
+        'The queue worker uses the expiry purge to delete only captures linked to disconnected sources.',
+        'The queue worker deletes only evaluation_captures associated with answered conversation_turns rows.'
+      ],
+      [
+        'The purge deletes evaluation_captures rows but leaves their parent conversations and conversation_turns intact.',
+        'The purge deletes conversations because each conversation is a child of evaluation_captures.',
+        'The purge cascades from evaluation_captures into every related conversation_turns answer row.',
+        'The purge leaves captures untouched and instead extends the viewer’s sessions expiry.'
+      ],
+      [
+        'The queue worker runs periodic evaluation_captures cleanup; an operator can invoke the same CLI purge.',
+        'Only the queue worker can delete expired evaluation_captures; there is no manual CLI path.',
+        'Only an operator CLI can delete expired evaluation_captures; the worker never performs maintenance.',
+        'An export command purges evaluation_captures automatically after writing its output file.'
+      ],
+      [
+        'PostgreSQL compares evaluation_captures.expires_at with now() to decide which trace rows have expired.',
+        'PostgreSQL adds a fixed interval to evaluation_captures.created_at for every purge decision.',
+        'PostgreSQL uses conversations.created_at plus retention to decide when captures should disappear.',
+        'PostgreSQL treats the operator’s export since cutoff as the capture deletion deadline.'
+      ],
+      [
+        'An unexpired evaluation_captures row remains until its deadline or a separate privacy cleanup removes it.',
+        'The purge deletes unexpired evaluation_captures whenever any older capture has already expired.',
+        'The purge automatically extends evaluation_captures.expires_at instead of leaving the row in place.',
+        'The purge removes an unexpired evaluation_captures row as soon as its answer is viewed.'
+      ]
+    ],
+    'run-a-queue-probe': [
+      [
+        'A queue probe verifies that jobs can be enqueued, claimed by a worker, and completed.',
+        'A queue probe fetches Confluence pages and writes document_chunks embeddings for a workspace.',
+        'A queue probe validates every stored chat citation against current source permissions under load.',
+        'A queue probe performs Atlassian OAuth site selection before creating a connections row.'
+      ],
+      [
+        'The operator enqueues a durable jobs row with kind probe for a worker to claim.',
+        'The operator enqueues an import_runs row with pending status to represent the probe.',
+        'The operator inserts a document_chunks row with active false as the probe work item.',
+        'The operator creates a sync_schedules row due immediately instead of a queue job.'
+      ],
+      [
+        'A probe is a jobs row with no paired import_runs row or Confluence crawl state.',
+        'Every probe jobs row must share an ID with a pending import_runs row.',
+        'A probe stores a page cursor in import_runs even though it fetches no pages.',
+        'A probe creates imported_pages directly rather than creating an import run.'
+      ],
+      [
+        'After claiming a probe, the worker marks jobs done and clears its lease.',
+        'After claiming a probe, the worker returns jobs to pending for another claim.',
+        'After claiming a probe, the worker leaves jobs running until its lease expires.',
+        'After claiming a probe, the worker marks jobs failed despite processing it successfully.'
+      ],
+      [
+        'A completed jobs probe proves durable enqueue and worker completion in the queue path.',
+        'A completed jobs probe proves every Confluence permission and connection token remains valid.',
+        'A completed jobs probe proves every document_chunks embedding uses the current model.',
+        'A completed jobs probe proves all prior conversation_turns citations remain authorized.'
+      ]
+    ]
+  };
+
+  // Each advanced row supplies its own sentence frame. The four short source
+  // concepts become competing statements about the same concrete checkpoint.
+  const advancedFrames = {
+    'restore-a-page-that-returns': {
+      medium: [
+        ['The worker rereads imported_pages ', ' before indexing the returned source'],
+        ['From the returned HTML, the worker persists ', ' in source or index storage'],
+        ['The restored page enters retrieval ', ' under the active-source checks'],
+        ['For this import run, the worker records ', ' as the page observation'],
+        ['The successful page batch commits ', ' in one database transaction']
+      ],
+      hard: [
+        ['Before a stale worker can commit, ', ' in the jobs and page transaction'],
+        ['For a malformed returned page, ', ' before any successful restoration commits'],
+        ['After an indexing database error rolls back, ', ' for the next claimed worker'],
+        ['For the viewer without a cloud-site grant, ', ' at the retrieval gate'],
+        ['With the same source version and digest, the worker should ', ' during indexing']
+      ]
+    },
+    'complete-a-successful-full-scan': {
+      medium: [
+        ['The worker skips missing-page deletion because ', ' while evaluating incomplete outcomes'],
+        ['While import_runs is still active, ', ' under the search visibility rules'],
+        ['The final transaction commits ', ' before closing import_runs and jobs'],
+        ['If any page outcome failed, ', ' during full-scan finalization'],
+        ['The sync_schedules.next_run_at field matters because ', ' after a clean scan']
+      ],
+      hard: [
+        ['A stale finalization is blocked by ', ' on the current jobs claim'],
+        ['If finalization rolls back, ', ' in durable source and run state'],
+        ['The worker may purge evaluation_captures because ', ' after removing a source'],
+        ['When another import cursor exists, the worker should ', ' instead of finalizing'],
+        ['Import_runs and jobs both change because ', ' at completion']
+      ]
+    },
+    'run-lexical-search': {
+      medium: [
+        ['A chunk can benefit from both retrieval branches because ', ' during rank fusion'],
+        ['For a later citation, the candidate SQL carries ', ' with each document_chunks hit'],
+        ['Before fusion, the lexical SQL branch selects ', ' from document_chunks'],
+        ['A joined source connection does not authorize the viewer because ', ' during retrieval'],
+        ['After retrieval, the fusion score ', ' in memory, outside document_chunks', 'stripIt']
+      ],
+      hard: [
+        ['After the viewer receives HTTP 403 for a ranked page, ', ''],
+        ['For a superseded document_versions row, ', ' before lexical ranking can expose text'],
+        ['The removed_pages anti-join matters because ', ' in candidate SQL'],
+        ['When a viewer grant refresh succeeds, ', ' alongside the read-only lexical query'],
+        ['When Atlassian cannot verify page access, the server should ', ' for that candidate']
+      ]
+    },
+    'run-semantic-vector-search': {
+      medium: [
+        ['The SQL filters document_chunks.embedding_model ', ' when comparing query and stored vectors'],
+        ['After semantic search, the query vector lives ', ' rather than becoming an index row'],
+        ['After lexical and vector branches run, ', ' before source authorization'],
+        ['A nearby document_chunks vector can still be omitted because ', ' during evidence filtering'],
+        ['The active_chunks_vector index supports ', ' for current chunk embeddings']
+      ],
+      hard: [
+        ['When version eight is active and seven is closer, retrieval may return ', ' after source gates'],
+        ['Without a viewer-owned site grant, ', ' before candidate text is exposed'],
+        ['The shipped query embedding should be described cautiously because ', ' in this application'],
+        ['If Atlassian reports a noncurrent page, retrieval should ', ' despite a local active row'],
+        ['During vector search, only ', ' may update connection rows']
+      ]
+    },
+    'suppress-a-removed-page': {
+      medium: [
+        ['The removed_pages marker affects retrieval ', ' for each SQL candidate'],
+        ['During cleanup, removed_pages may coexist with ', ' but still suppresses retrieval'],
+        ['For search exclusion, removed_pages.removed_at determines ', ' about candidate eligibility'],
+        ['To lift retrieval exclusion, ', ' in removed_pages'],
+        ['Removed_pages and active flags relate this way: ', ' for a candidate']
+      ],
+      hard: [
+        ['When an old chunk is still active but tombstoned, retrieval returns ', ' to the viewer'],
+        ['With the same page ID on two connections, removed_pages excludes ', ' by full source identity'],
+        ['A partial import cannot tombstone missing pages because ', ' about source absence'],
+        ['Even with live Atlassian access, ', ' when removed_pages still matches'],
+        ['When search checks removed_pages, ', ' during candidate filtering']
+      ]
+    },
+    'check-viewer-source-access': {
+      medium: [
+        ['For a member viewing an owner-imported page, the member needs ', ' for that cloud site'],
+        ['If the viewer token expires, ', ' before the live page check'],
+        ['Within one request, the server avoids duplicate live checks by ', ' for each page', 'gerundIt'],
+        ['To authorize the candidate, Atlassian must return ', ' to the viewer grant'],
+        ['For the viewer connection, its cloud ID ', ' before this source can be shown', 'stripIt']
+      ],
+      hard: [
+        ['If Atlassian errors after local checks, the application should ', ' for this page'],
+        ['With document_versions inactive, ', ' even if the viewer has live access'],
+        ['During viewer authorization, the optional database write is ', ' rather than a chunk rewrite'],
+        ['After ranking but before the prompt, permission loss is caught by ', ' for this viewer'],
+        ['The import worker grant cannot authorize this viewer because ', ' for source disclosure']
+      ]
+    },
+    'answer-a-first-chat-question': {
+      medium: [
+        ['Creating conversations does not prove an answer was saved because ', ' before the turn insert'],
+        ['Hybrid retrieval contributes ', ' before the chat server selects prompt evidence'],
+        ['The chat server validates citation labels ', ' before saving conversation_turns'],
+        ['The first conversation_turns insert retains ', ' for later history'],
+        ['A database search hit is insufficient for the prompt because ', ' at disclosure time']
+      ],
+      hard: [
+        ['When the model cites unsupplied S9, conversation_turns should store ', ' for that request'],
+        ['Before persisting an answer, the chat server protects cited text with ', ' after generation'],
+        ['After an unexpected provider error, ', ' because thread and turn writes are separate'],
+        ['The chat server bounds model evidence ', ' when building the answer prompt'],
+        ['With no current viewer grant, ', ' despite valid citation syntax']
+      ]
+    },
+    'answer-a-follow-up-question': {
+      medium: [
+        ['An older cited page can disappear from the next answer because ', ' before fresh retrieval'],
+        ['If another member guesses the thread ID, ', ' before a turn insert'],
+        ['The bounded history window matters because ', ' when building the follow-up prompt'],
+        ['A summary of omitted older questions lives ', ' while this request runs'],
+        ['The new conversation_turns citations describe ', ' for this follow-up']
+      ],
+      hard: [
+        ['When the old page is inaccessible, the follow-up should use ', ' instead of old answer text'],
+        ['If conversations belongs to another viewer, ', ' even within the same workspace'],
+        ['When a newer source version supports the follow-up, the new turn should ', ' in its citations'],
+        ['Reading recent conversation_turns is not enough to authorize citations because ', ' now'],
+        ['With no current source evidence, the new conversation_turns status should reflect ', ' for this request']
+      ]
+    },
+    'recheck-chat-history-citations': {
+      medium: [
+        ['When one of two citations fails access, history returns ', ' for that turn'],
+        ['The local citation-state lookup requires ', ' before live access'],
+        ['The server still calls Atlassian because ', ' after local checks'],
+        ['When history redacts a turn, ', ' in conversation_turns'],
+        ['After temporary access returns, ', ' on a later history request']
+      ],
+      hard: [
+        ['With saved version seven but active version eight, ', ' for that citation'],
+        ['If the live page API times out, history returns ', ' for the affected turn'],
+        ['During history validation, ', ' for the viewer connection'],
+        ['For a citation-free fallback turn, history will ', ' without source checks'],
+        ['The saved answer may be withheld because ', ' despite conversation_turns retaining text']
+      ]
+    },
+    'capture-an-answer-trace': {
+      medium: [
+        ['Capture rechecks selected versions ', ' before inserting evaluation_captures'],
+        ['The shared source-row lock protects ', ' while the capture commits'],
+        ['If evaluation_captures insertion fails, ', ' for the already saved chat result'],
+        ['Evaluation_captures.expires_at controls ', ' for later export and cleanup'],
+        ['The earlier answer path, rather than the capture lock, checked ', ' before source text was used']
+      ],
+      hard: [
+        ['If a selected page disappears before capture, ', ' during the optional trace save'],
+        ['A disconnect may purge workspace captures because ', ' in older trace payloads'],
+        ['For a source-free fallback trace, ', ' in evaluation_captures'],
+        ['The trace ID and conversation ID are both stored because ', ' for the observed request'],
+        ['A concurrent source replacement is fenced by ', ' before capture commits']
+      ]
+    },
+    'export-captures-for-evaluation': {
+      medium: [
+        ['The operator CLI requests limit plus one ', ' before writing the JSONL file'],
+        ['If the destination already exists, ', ' before creating an export'],
+        ['With no qualifying captures, export produces ', ' at the requested path'],
+        ['Even with admin credentials, the tenant predicate ', ' in the SELECT', 'stripIt'],
+        ['If JSONL writing fails partway, ', ' instead of keeping a partial artifact']
+      ],
+      hard: [
+        ['If the export exceeds its limit, the operator should ', ' before retrying'],
+        ['If a capture is absent later, ', ' about the earlier chat request'],
+        ['For live permission rechecks during export, ', ' for captured source text'],
+        ['At file creation, confidentiality comes from ', ' on the destination'],
+        ['Retrying a time interval gives ', ' from the retained matching captures']
+      ]
+    },
+    'purge-expired-captures': {
+      medium: [
+        ['For expiry cleanup through the jobs queue, ', ' rather than worker maintenance'],
+        ['Before deletion, export omits expired captures because ', ' in its SELECT'],
+        ['Repeating purge immediately ', ' because prior deletes already committed', 'stripIt'],
+        ['Unlike expiry cleanup, source-disconnect cleanup ', ' for privacy', 'stripIt'],
+        ['After maintenance deletion, the worker will ', ' in its loop']
+      ],
+      hard: [
+        ['If the purge transaction fails, ', ' in the database and worker loop'],
+        ['After that failure, the next automatic attempt is ', ' in the same process'],
+        ['After a long outage, a manual purge helps because ', ' across tenants'],
+        ['For live Atlassian checks during expiry cleanup, ', ' in evaluation_captures'],
+        ['An unexpired capture may still disappear due to ', ' before its deadline']
+      ]
+    },
+    'run-a-queue-probe': {
+      medium: [
+        ['The probe uses the normal jobs claim path ', ' under worker polling'],
+        ['A stable jobs key supplies ', ' when checks repeat'],
+        ['Claiming a probe updates these jobs fields: ', ' under the worker lease'],
+        ['After the handler, the jobs status is ', ' for this probe'],
+        ['After a probe succeeds, ', ' because no crawl ran']
+      ],
+      hard: [
+        ['If jobs stays pending without a claim, ', ' about processing health'],
+        ['Concurrent workers avoid duplicate probe claims through ', ' in the jobs query'],
+        ['After a worker dies, ', ' for the same jobs row'],
+        ['A completed probe does not prove ingestion health because ', ' in that handler'],
+        ['Unlike an import result, ', ' after probe completion']
+      ]
+    }
+  };
+
+  const advancedOptionOverrides = {
+    'restore-a-page-that-returns': {
+      medium: {
+        1: [
+          'The worker encrypts the returned HTML in imported_pages and writes derived searchable text into the active index.',
+          'The worker places plain returned HTML only in document_chunks and leaves imported_pages without encrypted source.',
+          'The worker stores a browser token and import cursor as substitutes for the returned page body.',
+          'The worker stores only the page title and ID, leaving source text unavailable for later indexing.'
+        ]
+      },
+      hard: {
+        1: [
+          'The worker records a failed import_page_outcomes row and keeps the removed_pages tombstone for the malformed page.',
+          'The worker clears removed_pages for the malformed page but leaves its document_chunks inactive afterward.',
+          'The worker republishes an old document_versions row despite lacking a valid returning source row.',
+          'The worker updates viewer access and defers indexing the malformed page to a later request.'
+        ]
+      }
+    },
+    'suppress-a-removed-page': {hard: {
+      4: [
+        'The application server only reads removed_pages during search; it does not mutate a tombstone row.',
+        'The application server advances removed_pages.removed_at each time a matching candidate is ranked.',
+        'The application server inserts a second removed_pages row for the viewer who asked the question.',
+        'The application server deletes old removed_pages markers after ranking matching document_chunks.'
+      ]
+    }},
+    'check-viewer-source-access': {hard: {
+      1: [
+        'Live permission cannot rescue an inactive document_versions row; the application server excludes its chunk.',
+        'Live permission overrides an inactive document_versions row and makes its old chunk eligible.',
+        'A completed import_runs row overrides inactive document_versions when the viewer has live access.',
+        'An earlier conversation_turns citation overrides inactive document_versions when live access succeeds.'
+      ],
+      2: [
+        'Token refresh may update encrypted fields on the viewer-owned connections row without rewriting candidates.',
+        'Viewer authorization recomputes every candidate document_chunks vector and saves the new embeddings.',
+        'Viewer authorization inserts a fresh imported_pages row for every candidate inspected during retrieval.',
+        'Viewer authorization inserts a conversation_turns row for each page before building an answer.'
+      ]
+    }},
+    'recheck-chat-history-citations': {
+      medium: {3: [
+        'The server redacts only the HTTP response; the saved conversation_turns row receives no update.',
+        'The server overwrites conversation_turns.answer with the redaction text before returning history.',
+        'The server permanently empties conversation_turns.citations for the affected historical answer.',
+        'The server clears conversations.user_id when one saved citation becomes inaccessible.'
+      ]},
+      hard: {0: [
+        'The server rejects the version-seven citation because the exact cited document_versions row is inactive.',
+        'The server accepts version seven because an active row for the same page ID exists.',
+        'The server accepts version seven when the newer document_versions title matches the old title.',
+        'The server accepts version seven because its saved conversation_turns status is answered.'
+      ]}
+    },
+    'capture-an-answer-trace': {hard: {2: [
+      'The chat server can save evaluation_captures with fallback status and timings even without source quotes.',
+      'The chat server requires an active document_versions row before saving any fallback trace.',
+      'The chat server deletes fallback conversation_turns before attempting an evaluation capture.',
+      'The chat server treats a source-free capture as a new grant for the viewer.'
+    ]}},
+    'export-captures-for-evaluation': {hard: {2: [
+      'The operator CLI exports retained request-time payloads without rechecking present Atlassian page permission.',
+      'The operator CLI reauthorizes every captured source through Atlassian before writing its JSONL row.',
+      'The operator CLI rewrites stored citation metadata whenever a captured page is now stale.',
+      'The operator CLI creates a new viewer grant instead of checking current page permission.'
+    ]}},
+    'purge-expired-captures': {
+      medium: {0: [
+        'The worker loop runs expiry cleanup as periodic maintenance, without inserting a jobs row.',
+        'The worker inserts an import_runs row for each expiry cleanup before deleting traces.',
+        'The worker inserts a separate probe jobs row for every expired evaluation_captures row.',
+        'The worker performs expiry cleanup only when a viewer logs in to the application.'
+      ]},
+      hard: {3: [
+        'The worker deletes evaluation_captures by expires_at and needs no live Atlassian page request.',
+        'The worker asks Atlassian for permission before deciding each capture’s retention deadline.',
+        'The worker reindexes every captured source before deleting its expired evaluation_captures row.',
+        'The worker updates all source pages instead of deleting expired evaluation_captures rows.'
+      ]}
+    },
+    'run-a-queue-probe': {medium: {4: [
+      'The probe leaves imported_pages, document_versions, and document_chunks unchanged because it fetches no source.',
+      'The probe publishes a new document_versions row after claiming its jobs work item.',
+      'The probe clears a removed_pages tombstone as proof that the queue handler ran.',
+      'The probe refreshes every document_chunks embedding after its jobs row becomes done.'
+    ]}}
+  };
+
+
+
+  // The second set of five checks whether two adjacent decisions remain
+  // consistent. Their answer combinations differ from the first five choices.
+  const contexts = {
+    'restore-a-page-that-returns': ['import worker', 'restoring a returning Confluence page', 'imported_pages'],
+    'complete-a-successful-full-scan': ['import worker', 'finalizing a complete Confluence scan', 'import_runs'],
+    'run-lexical-search': ['application server', 'ranking lexical evidence for a chat request', 'document_chunks'],
+    'run-semantic-vector-search': ['application server', 'ranking semantic evidence for a chat request', 'document_chunks'],
+    'suppress-a-removed-page': ['application server', 'filtering a removed source from search', 'removed_pages'],
+    'check-viewer-source-access': ['application server', 'checking the current viewer’s Confluence permission', 'connections'],
+    'answer-a-first-chat-question': ['chat application server', 'answering the first question in a viewer-owned thread', 'conversation_turns'],
+    'answer-a-follow-up-question': ['chat application server', 'answering a follow-up in an existing thread', 'conversation_turns'],
+    'recheck-chat-history-citations': ['chat application server', 'rechecking a saved answer’s citations', 'conversation_turns'],
+    'capture-an-answer-trace': ['chat application server', 'capturing an opt-in answer trace', 'evaluation_captures'],
+    'export-captures-for-evaluation': ['operator CLI', 'exporting tenant-scoped answer traces', 'evaluation_captures'],
+    'purge-expired-captures': ['queue worker', 'purging answer traces past their retention deadline', 'evaluation_captures'],
+    'run-a-queue-probe': ['queue worker', 'processing a lightweight queue health probe', 'jobs']
+  };
+  const trimPunctuation = phrase => phrase.replace(/[.!?]+$/, '');
+  const lowerFirst = phrase => /^[A-Z]{2,}\b/.test(phrase) ? phrase : phrase.charAt(0).toLowerCase() + phrase.slice(1);
+  const frameOption = (option, [prefix, suffix, mode]) => {
+    let choice = trimPunctuation(option);
+    if (mode === 'stripIt') choice = choice.replace(/^(It|They)\s+/i, '');
+    if (mode === 'gerundIt') {
+      const gerunds = {caches: 'caching', writes: 'writing', assumes: 'assuming', reuses: 'reusing'};
+      choice = choice.replace(/^It (caches|writes|assumes|reuses)\b/i, (_, verb) => gerunds[verb.toLowerCase()]);
+    }
+    const statement = `${prefix}${lowerFirst(choice)}`;
+    return `${statement}${statement.trim().split(/\s+/).length < 10 ? suffix : ''}.`;
+  };
+  const pairedRows = (rows, context, difficulty, preparedOptions) => rows.map((first, index) => {
+    const second = rows[(index + 1) % rows.length];
+    const [actor, operation, table] = context;
+    const focus = {
+      basic: 'observable state and immediate operations',
+      medium: 'read and write boundaries across stages',
+      hard: 'failure handling, ordering, and authorization boundaries'
+    }[difficulty];
+    const frames = [
+      'A diagnostic trace follows one request across two decisions.',
+      'An implementation review checks the order of two adjacent stages.',
+      'An operator compares the visible result with the stored state.',
+      'A failure analysis asks which two observations can coexist.',
+      'A data-flow review connects one checkpoint to the next.'
+    ];
+    const firstChoices = preparedOptions[index];
+    const secondChoices = preparedOptions[(index + 1) % rows.length];
+    const combine = (left, right) => `${left} Also, ${lowerFirst(right)}`;
+    const correct = combine(firstChoices[0], secondChoices[0]);
+    const distractors = [
+      combine(firstChoices[1], secondChoices[0]),
+      combine(firstChoices[0], secondChoices[1]),
+      combine(firstChoices[2], secondChoices[2])
+    ];
+    return [
+      `${frames[index]} The ${actor} is ${operation} around ${table}, with attention to ${focus}. Which pair of statements can both hold in this flow?`,
+      correct,
+      distractors,
+      `${first[3]} ${second[3]} Both statements must respect their own operation or authorization condition.`
+    ];
+  });
+
   // Build stored options with varied answer positions. The UI applies its own per-page shuffle.
   const hash = value => [...value].reduce((number, character) => ((number * 33) ^ character.charCodeAt(0)) >>> 0, 5381);
   const difficulties = ['basic', 'medium', 'hard'];
   const result = {};
   for (const [flowId, groups] of Object.entries(data)) {
+    const context = contexts[flowId];
     result[flowId] = {};
     for (const difficulty of difficulties) {
+      const preparedOptions = difficulty === 'basic' ? basicOptions[flowId]
+        : groups[difficulty].map((row, index) => advancedOptionOverrides[flowId]?.[difficulty]?.[index]
+          || [row[1], ...row[2]].map(option => frameOption(option, advancedFrames[flowId][difficulty][index])));
+      const rows = [
+        ...groups[difficulty].map(([prompt, correct, distractors, explanation], index) => [
+          prompt,
+          preparedOptions[index][0],
+          preparedOptions[index].slice(1),
+          explanation
+        ]),
+        ...pairedRows(groups[difficulty], context, difficulty, preparedOptions)
+      ];
       let seed = hash(`${flowId}:${difficulty}:positions`);
-      const positions = [0, 1, 2, 3, seed % 4];
+      const positions = [0, 1, 2, 3, seed % 4, 0, 1, 2, 3, (seed >>> 2) % 4];
       for (let index = positions.length - 1; index > 0; index--) {
         seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
         const choice = (seed >>> 0) % (index + 1);
         [positions[index], positions[choice]] = [positions[choice], positions[index]];
       }
-      result[flowId][difficulty] = groups[difficulty].map((row, index) => {
+      result[flowId][difficulty] = rows.map((row, index) => {
         const [prompt, correct, distractors, explanation] = row;
         const target = positions[index];
         const options = distractors.slice();

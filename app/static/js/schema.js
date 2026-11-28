@@ -553,7 +553,7 @@
     const generation = quizGenerations.get(flowId) || 0;
     const base = `${quizSeed}:${flowId}:${level}:${generation}`;
     const targetRandom = quizRandom(quizHash(`${base}:targets`));
-    const targets = shuffled([0, 1, 2, 3, Math.floor(targetRandom() * 4)], targetRandom);
+    const targets = shuffled(Array.from({length: questions.length}, (_, index) => index % 4), targetRandom);
     const orders = questions.map((question, index) => {
       const order = shuffled([0, 1, 2, 3], quizRandom(quizHash(`${base}:question:${index}`)));
       const oldPosition = order.indexOf(question.answer);
@@ -564,7 +564,7 @@
     return orders;
   }
   function quizStateFor(flowId) {
-    if (!quizStates.has(flowId)) quizStates.set(flowId, Object.fromEntries(['basic', 'medium', 'hard'].map(level => [level, {answers: Array(5).fill(null), submitted: false}])));
+    if (!quizStates.has(flowId)) quizStates.set(flowId, Object.fromEntries(['basic', 'medium', 'hard'].map(level => [level, {answers: Array(window.schemaFlowQuizzes[flowId][level].length).fill(null), submitted: false}])));
     return quizStates.get(flowId);
   }
   function renderFlowQuiz(flow) {
@@ -574,8 +574,9 @@
     const quiz = el('details', 'schema-flow-quiz');
     quiz.open = quizOpenState.get(flow.id) ?? (panelOnly === 'inspector' && practiceMode);
     quiz.addEventListener('toggle', () => quizOpenState.set(flow.id, quiz.open));
-    quiz.append(el('summary', '', 'Practice MCQs · 15 questions'));
-    quiz.append(el('p', 'schema-quiz-intro', 'Choose one option for each question in a level, then check all five. Answers stay hidden until that level is submitted.'));
+    const totalQuestions = ['basic', 'medium', 'hard'].reduce((sum, level) => sum + questions[level].length, 0);
+    quiz.append(el('summary', '', `Practice MCQs · ${totalQuestions} questions`));
+    quiz.append(el('p', 'schema-quiz-intro', 'Choose one option for each question in a level, then check that level. Answers stay hidden until you submit it.'));
     const progress = el('p', 'schema-quiz-progress');
     quiz.append(progress);
     const results = el('div', 'schema-quiz-results');
@@ -587,19 +588,20 @@
       const answered = levels.reduce((sum, [level]) => sum + state[level].answers.filter(answer => answer !== null).length, 0);
       const checked = levels.filter(([level]) => state[level].submitted);
       const correct = checked.reduce((sum, [level]) => sum + levelScore(level), 0);
-      progress.textContent = `${answered} of 15 answered · ${checked.length} of 3 levels checked${checked.length ? ` · ${correct} of ${checked.length * 5} correct so far` : ''}`;
+      const checkedQuestions = checked.reduce((sum, [level]) => sum + questions[level].length, 0);
+      progress.textContent = `${answered} of ${totalQuestions} answered · ${checked.length} of 3 levels checked${checked.length ? ` · ${correct} of ${checkedQuestions} correct so far` : ''}`;
       results.hidden = checked.length !== 3;
       if (checked.length === 3) {
-        results.replaceChildren(el('h4', '', `Results · ${correct} / 15`));
-        results.append(el('p', '', levels.map(([level, label]) => `${label}: ${levelScore(level)} / 5`).join(' · ')));
-        const missed = 15 - correct;
+        results.replaceChildren(el('h4', '', `Results · ${correct} / ${totalQuestions}`));
+        results.append(el('p', '', levels.map(([level, label]) => `${label}: ${levelScore(level)} / ${questions[level].length}`).join(' · ')));
+        const missed = totalQuestions - correct;
         results.append(el('p', '', missed ? `${missed} missed answer${missed === 1 ? '' : 's'}: review the explanations below each question.` : 'All answers are correct.'));
       }
     };
     for (const [level, label] of levels) {
       const groupState = state[level];
       const group = el('section', 'schema-quiz-level');
-      group.append(el('h4', '', `${label} · 5 questions`));
+      group.append(el('h4', '', `${label} · ${questions[level].length} questions`));
       const orders = quizOrderFor(flow.id, level, questions[level]);
       let check;
       questions[level].forEach((question, questionIndex) => {
@@ -641,7 +643,7 @@
         }
         group.append(item);
       });
-      check = el('button', 'button button--ghost schema-quiz-check', 'Check these 5 answers');
+      check = el('button', 'button button--ghost schema-quiz-check', `Check these ${questions[level].length} answers`);
       check.type = 'button';
       check.disabled = groupState.submitted || groupState.answers.some(answer => answer === null);
       check.addEventListener('click', () => {
@@ -652,7 +654,7 @@
         details.scrollTop = scroll;
       });
       group.append(check);
-      if (groupState.submitted) group.append(el('strong', 'schema-quiz-level-score', `${levelScore(level)} / 5 correct`));
+      if (groupState.submitted) group.append(el('strong', 'schema-quiz-level-score', `${levelScore(level)} / ${questions[level].length} correct`));
       quiz.append(group);
     }
     const restart = el('button', 'button button--ghost schema-quiz-restart', 'Restart practice');
