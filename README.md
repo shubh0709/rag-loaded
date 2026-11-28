@@ -168,3 +168,7 @@ The migration role runs schema changes and worker jobs. The API receives only
 `APP_DATABASE_URL`. Notes and jobs have Postgres tenant RLS; the API sets the
 active tenant inside each note transaction. The local password flow is for this
 first identity slice; the external identity provider remains a deployment decision.
+
+### LangSmith evaluation learning lab
+
+See [the evaluation lab](docs/langsmith-evaluation-lab.md) for executable synthetic RAG tests, a local LangSmith experiment, and a production keep/conditional verdict for each evaluation technique and tutorial.
