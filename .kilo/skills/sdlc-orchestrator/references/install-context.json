@@ -1,6 +1,0 @@
-{
-  "skill_repo": "/Users/shubhamsingh/node_modules/agent-sdlc-skills-manager",
-  "skillctl": "/Users/shubhamsingh/node_modules/agent-sdlc-skills-manager/scripts/skillctl.py",
-  "registry": "/Users/shubhamsingh/node_modules/agent-sdlc-skills-manager/registry/skills.json",
-  "destination": "/Users/shubhamsingh/Documents/cells/rag-loaded/.kilo/skills"
-}
