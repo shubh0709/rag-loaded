@@ -25,9 +25,9 @@ def test_chat_page_and_answer_are_available_to_a_signed_in_viewer(monkeypatch):
         "answer",
         lambda identity, question, conversation_id: {
             "conversation_id": str(uuid4()),
-            "answer": "Launch is Tuesday [S1].",
+            "answer": "The full Confluence import is queued [S1].",
             "status": "answered",
-            "citations": [{"id": "S1", "title": "Launch"}],
+            "citations": [{"id": "S1", "title": "Confluence space import"}],
         },
     )
     try:
@@ -35,7 +35,9 @@ def test_chat_page_and_answer_are_available_to_a_signed_in_viewer(monkeypatch):
             page = client.get("/chat")
             assert page.status_code == 200
             assert 'data-design-url="/design#diagnostics"' in page.text
-            response = client.post("/api/chat", json={"question": "When is launch?"})
+            response = client.post(
+                "/api/chat", json={"question": "How does an owner start a Confluence import?"}
+            )
             assert response.status_code == 200
             assert "status" in response.json()
     finally:
@@ -50,21 +52,23 @@ def test_context_keeps_whole_authorized_sources_within_budget(monkeypatch):
     source = {
         "page_id": "101",
         "cloud_id": "site-a",
-        "title": "Launch",
+        "title": "Confluence space import",
         "version": 1,
-        "heading_path": ["Plan"],
-        "content": "Tuesday launch. " * 20,
+        "heading_path": ["Import"],
+        "content": "Confluence space import is queued. " * 20,
         "indexed_at": datetime.now(UTC),
         "site_url": "https://a.atlassian.net",
     }
     oversized = {**source, "page_id": "102", "content": "secret " * 500}
     try:
         messages, selected = chat.build_context(
-            "When is launch?", ["old question"] * 30, [source, oversized]
+            "How does an owner start a Confluence import?",
+            ["old question"] * 30,
+            [source, oversized],
         )
         rendered = str(messages)
         assert [item["page_id"] for item in selected] == ["101"]
-        assert "Tuesday launch" in rendered
+        assert "Confluence space import" in rendered
         assert "secret " not in rendered
         assert sum(chat.token_bound(message["content"]) for message in messages) < 2048 * 0.8
         assert "old question" in rendered
@@ -81,10 +85,13 @@ def test_heldout_answer_cases_fail_closed(monkeypatch, case):
     source = {
         "page_id": "101",
         "cloud_id": "site-a",
-        "title": "Launch",
+        "title": "Confluence space import",
         "version": 1,
-        "heading_path": ["Plan"],
-        "content": "Launch is Tuesday.",
+        "heading_path": ["Import"],
+        "content": (
+            "An owner selects one or more distinct Confluence spaces, then starts a full "
+            "import. The import is queued as a durable job."
+        ),
         "indexed_at": datetime.now(UTC),
         "site_url": "https://a.atlassian.net",
     }
@@ -100,7 +107,7 @@ def test_heldout_answer_cases_fail_closed(monkeypatch, case):
     )
 
     def model(messages):
-        assert "Launch is Tuesday." in str(messages)
+        assert "full import" in str(messages)
         return case["model_output"]
 
     monkeypatch.setattr(chat, "generate", model)
@@ -110,7 +117,7 @@ def test_heldout_answer_cases_fail_closed(monkeypatch, case):
     if case["required_fact"]:
         assert case["required_fact"] in result["answer"]
     else:
-        assert "Tuesday" not in result["answer"]
+        assert "queued" not in result["answer"]
     if case["case_id"] == "uncited-claim":
         assert "did not cite them correctly" in result["answer"]
 
@@ -120,10 +127,10 @@ def test_provider_timeout_abstains(monkeypatch):
     source = {
         "page_id": "101",
         "cloud_id": "site-a",
-        "title": "Launch",
+        "title": "Confluence space import",
         "version": 1,
-        "heading_path": ["Plan"],
-        "content": "Launch is Tuesday.",
+        "heading_path": ["Import"],
+        "content": "The full Confluence import is queued.",
         "indexed_at": datetime.now(UTC),
         "site_url": "https://a.atlassian.net",
     }
@@ -137,7 +144,7 @@ def test_provider_timeout_abstains(monkeypatch):
         raise httpx.ReadTimeout("slow")
 
     monkeypatch.setattr(chat, "generate", timeout)
-    result = chat.answer(viewer, "When is launch?")
+    result = chat.answer(viewer, "How does an owner start a Confluence import?")
     assert result["status"] == "provider_unavailable"
     assert result["citations"] == []
 
@@ -160,7 +167,9 @@ def test_model_adapter_sends_bounded_request(monkeypatch):
 
     def provider(request):
         captured.append(request)
-        return httpx.Response(200, json={"choices": [{"message": {"content": "Tuesday [S1]."}}]})
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": "The import is queued [S1]."}}]}
+        )
 
     real_client = httpx.Client
 
@@ -173,10 +182,12 @@ def test_model_adapter_sends_bounded_request(monkeypatch):
         "Client",
         client,
     )
-    assert chat.generate([{"role": "user", "content": "When?"}]) == "Tuesday [S1]."
+    assert chat.generate([{"role": "user", "content": "What is the import status?"}]) == (
+        "The import is queued [S1]."
+    )
     assert len(captured) == 1
     assert captured[0].url.host == "model.example.test"
-    assert captured[0].read().count(b"When?") == 1
+    assert captured[0].read().count(b"What is the import status?") == 1
     assert b'"max_tokens":409' in captured[0].read()
     assert client_options[0]["timeout"].read == 8.0
     assert client_options[0]["timeout"].connect == 2.0
@@ -199,7 +210,9 @@ def test_openai_settings_take_priority_over_local_stub(monkeypatch):
 
     def provider(request):
         captured.append(request)
-        return httpx.Response(200, json={"choices": [{"message": {"content": "Tuesday [S1]."}}]})
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": "The import is queued [S1]."}}]}
+        )
 
     real_client = httpx.Client
     monkeypatch.setattr(
@@ -207,7 +220,9 @@ def test_openai_settings_take_priority_over_local_stub(monkeypatch):
         "Client",
         lambda **kwargs: real_client(transport=httpx.MockTransport(provider), **kwargs),
     )
-    assert chat.generate([{"role": "user", "content": "When?"}]) == "Tuesday [S1]."
+    assert chat.generate([{"role": "user", "content": "What is the import status?"}]) == (
+        "The import is queued [S1]."
+    )
     request = captured[0]
     assert str(request.url) == "https://api.openai.com/v1/chat/completions"
     assert request.headers["authorization"] == "Bearer test-openai-key"

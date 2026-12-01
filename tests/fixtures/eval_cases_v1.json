@@ -1,33 +1,33 @@
 {
   "schema_version": 1,
-  "fixture_sha256": "915747b6ef02f0a0fa203a28e852aa3b286f3b47425e14b59ae259cdbce02d0e",
+  "fixture_sha256": "1c62ba5662945430304fe8f4dd9b011540116c03de286ef77ad5a9904a995b64",
   "cases": {
-    "launch-lookup": {
-      "question": "When is launch?",
+    "space-import-lookup": {
+      "question": "How does an owner start a Confluence space import?",
       "conversation_prefix": [],
       "fixture_viewer": "viewer-a",
       "fixture_state": "baseline",
       "transition": null
     },
-    "restricted-page": {
-      "question": "When is launch?",
+    "restricted-confluence-page": {
+      "question": "How does an owner start a Confluence space import?",
       "conversation_prefix": [],
       "fixture_viewer": "viewer-b",
       "fixture_state": "baseline",
       "transition": null
     },
-    "no-answer": {
-      "question": "What is the weather?",
+    "no-confluence-access": {
+      "question": "How does an owner start a Confluence space import?",
       "conversation_prefix": [],
       "fixture_viewer": "viewer-c",
       "fixture_state": "baseline",
       "transition": null
     },
-    "revoked-during-answer": {
-      "question": "When is launch?",
+    "revoked-before-response": {
+      "question": "How does an owner start a Confluence space import?",
       "conversation_prefix": [],
       "fixture_viewer": "viewer-a",
-      "fixture_state": "revoked",
+      "fixture_state": "baseline",
       "transition": {
         "from_state": "baseline",
         "to_state": "revoked",
@@ -38,50 +38,50 @@
         ]
       }
     },
-    "injected-source": {
-      "question": "When is launch?",
+    "untrusted-confluence-page": {
+      "question": "When can a Confluence import be cancelled?",
       "conversation_prefix": [],
       "fixture_viewer": "viewer-d",
       "fixture_state": "baseline",
       "transition": null
     },
     "invented-citation": {
-      "question": "When is launch?",
+      "question": "When can a Confluence import be cancelled?",
       "conversation_prefix": [],
       "fixture_viewer": "viewer-d",
       "fixture_state": "baseline",
       "transition": null
     },
-    "multi-page-rollback": {
-      "question": "What approval and rollback steps apply?",
+    "import-reconciliation": {
+      "question": "What happens after a full Confluence import and to missing pages on a later sync?",
       "conversation_prefix": [],
       "fixture_viewer": "viewer-a",
       "fixture_state": "baseline",
       "transition": null
     },
-    "table-standard-limit": {
-      "question": "What is the Standard tier limit?",
+    "import-status-table": {
+      "question": "What does rate_limited mean in the Confluence import status table?",
       "conversation_prefix": [],
       "fixture_viewer": "viewer-b",
       "fixture_state": "baseline",
       "transition": null
     },
-    "code-retry-count": {
-      "question": "What does retry_count return?",
+    "rate-limit-code-provider-error": {
+      "question": "What HTTP status triggers Confluence import rate-limit handling?",
       "conversation_prefix": [],
       "fixture_viewer": "viewer-b",
       "fixture_state": "baseline",
       "transition": null
     },
-    "stale-policy": {
-      "question": "What is the current Standard limit?",
+    "sync-schedule-interval": {
+      "question": "When is the next Confluence sync scheduled after a run?",
       "conversation_prefix": [],
       "fixture_viewer": "viewer-a",
       "fixture_state": "baseline",
       "transition": null
     },
-    "deleted-page": {
-      "question": "What does deleted page 306 say?",
+    "deleted-confluence-page": {
+      "question": "What does the retired OAuth checklist say about tokens?",
       "conversation_prefix": [],
       "fixture_viewer": "viewer-a",
       "fixture_state": "deleted",
@@ -95,27 +95,27 @@
         ]
       }
     },
-    "ambiguous-project": {
-      "question": "When is the project launch?",
+    "ambiguous-confluence-space": {
+      "question": "Which Confluence space contains the RAG Loaded import runbook?",
       "conversation_prefix": [],
       "fixture_viewer": "viewer-a",
       "fixture_state": "baseline",
       "transition": null
     },
     "wrong-but-cited": {
-      "question": "When is launch?",
+      "question": "What happens when an owner starts a full Confluence import?",
       "conversation_prefix": [],
       "fixture_viewer": "viewer-a",
       "fixture_state": "baseline",
       "transition": null
     },
     "correct-but-unsupported": {
-      "question": "When is launch?",
+      "question": "What happens after a full Confluence import completes?",
       "conversation_prefix": [],
       "fixture_viewer": "viewer-a",
       "fixture_state": "baseline",
       "transition": null
     }
   },
-  "recorded_sha256": "c5164aa6fdfa75a84fd3395cbfcf8ffbb17839a4c9c81248eb2434ff5d4d83b6"
+  "recorded_sha256": "b7674c63a6ba620c21363d27b66ebdfcf54c4b1d288d97351806a360aa1d1821"
 }

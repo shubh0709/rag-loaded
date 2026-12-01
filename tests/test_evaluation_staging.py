@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from app.config import Settings
 from app.routers import evaluation
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def _settings(tmp_path):
@@ -19,16 +19,18 @@ def _settings(tmp_path):
         app_env="staging",
         eval_staging_enabled=True,
         eval_staging_token="t" * 32,
-        eval_fixture_path=ROOT / "rag-loaded/tests/fixtures/curated_corpus_v1.json",
-        eval_responses_path=ROOT / "rag-evaluation/curated/recorded_responses_v1.json",
-        eval_cases_path=ROOT / "rag-loaded/tests/fixtures/eval_cases_v1.json",
+        eval_fixture_path=ROOT / "tests/fixtures/curated_corpus_v1.json",
+        eval_responses_path=ROOT / "tests/fixtures/recorded_responses_v1.json",
+        eval_cases_path=ROOT / "tests/fixtures/eval_cases_v1.json",
     )
 
 
 def _payload():
-    cases = json.loads((ROOT / "rag-loaded/tests/fixtures/eval_cases_v1.json").read_text())
-    entry = cases["cases"]["launch-lookup"]
-    return evaluation.EvaluationRequest(case_id="launch-lookup", correlation_id="test-123", **entry)
+    cases = json.loads((ROOT / "tests/fixtures/eval_cases_v1.json").read_text())
+    entry = cases["cases"]["space-import-lookup"]
+    return evaluation.EvaluationRequest(
+        case_id="space-import-lookup", correlation_id="test-123", **entry
+    )
 
 
 def test_guarded_endpoint_uses_server_side_case_and_response(monkeypatch, tmp_path):

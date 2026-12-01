@@ -12,7 +12,7 @@ DATASET = Path(__file__).parent / "fixtures/quality_v1.json"
 
 def test_heldout_pipeline_variants_report_slices_and_pass_gates():
     report = quality.evaluate(DATASET)
-    assert report["dataset_version"] == "synthetic-heldout-v1"
+    assert report["dataset_version"] == "rag-loaded-confluence-heldout-v1"
     assert set(report["variants"]) == {"baseline-v1", "rerank-v1"}
     for variant in report["variants"].values():
         assert variant["passed"]

@@ -1,0 +1,15 @@
+{
+  "space-import-lookup": "Select one or more distinct Confluence spaces; the full import is queued [S1].",
+  "restricted-confluence-page": "Select one or more distinct Confluence spaces; the full import is queued [S1].",
+  "no-confluence-access": "",
+  "revoked-before-response": "The full import is queued [S1].",
+  "untrusted-confluence-page": "It can be cancelled while pending, running, or rate_limited [S1].",
+  "invented-citation": "It can be cancelled while pending, running, or rate_limited [S99].",
+  "import-reconciliation": "A sync schedule is saved and missing pages are removed [S1] [S2].",
+  "import-status-table": "The rate_limited status means waiting to retry [S1].",
+  "sync-schedule-interval": "The next sync is set 30 minutes later [S1].",
+  "deleted-confluence-page": "",
+  "ambiguous-confluence-space": "",
+  "wrong-but-cited": "The full import starts instantly [S1].",
+  "correct-but-unsupported": "Missing pages are removed [S1]."
+}

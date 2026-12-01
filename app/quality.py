@@ -24,9 +24,9 @@ def _source(page):
     return {
         "page_id": page["page_id"],
         "cloud_id": "site-a",
-        "title": "Synthetic page",
+        "title": page.get("title", "Synthetic Confluence page"),
         "version": 1,
-        "heading_path": [],
+        "heading_path": page.get("heading_path", []),
         "content": page["content"],
         "fusion_score": 1.0,
         "indexed_at": datetime(2026, 1, 1, tzinfo=UTC),

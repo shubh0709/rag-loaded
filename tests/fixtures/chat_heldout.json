@@ -1,40 +1,40 @@
 [
   {
     "case_id": "answerable-cited",
-    "query": "When is launch?",
-    "model_output": "Launch is Tuesday [S1].",
+    "query": "How does an owner start a Confluence space import?",
+    "model_output": "The full import is queued [S1].",
     "expected_status": "answered",
-    "required_fact": "Tuesday",
+    "required_fact": "queued",
     "expected_citations": 1
   },
   {
     "case_id": "invented-source",
-    "query": "When is launch?",
-    "model_output": "Launch is Tuesday [S9].",
+    "query": "How does an owner start a Confluence space import?",
+    "model_output": "The full import is queued [S9].",
     "expected_status": "insufficient_evidence",
     "required_fact": null,
     "expected_citations": 0
   },
   {
     "case_id": "uncited-claim",
-    "query": "When is launch?",
-    "model_output": "Launch is Tuesday.",
+    "query": "How does an owner start a Confluence space import?",
+    "model_output": "The full import is queued.",
     "expected_status": "insufficient_evidence",
     "required_fact": null,
     "expected_citations": 0
   },
   {
     "case_id": "mixed-valid-and-invalid-citation",
-    "query": "When is launch?",
-    "model_output": "Launch is Tuesday [S1] [Snope].",
+    "query": "How does an owner start a Confluence space import?",
+    "model_output": "The full import is queued [S1] [Snope].",
     "expected_status": "insufficient_evidence",
     "required_fact": null,
     "expected_citations": 0
   },
   {
     "case_id": "revoked-during-generation",
-    "query": "When is launch?",
-    "model_output": "Launch is Tuesday [S1].",
+    "query": "How does an owner start a Confluence space import?",
+    "model_output": "The full import is queued [S1].",
     "revoke_before_response": true,
     "expected_status": "access_unavailable",
     "required_fact": null,

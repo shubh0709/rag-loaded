@@ -13,10 +13,10 @@ def main() -> None:
     source = {
         "page_id": "101",
         "cloud_id": "synthetic-site",
-        "title": "Synthetic launch plan",
+        "title": "Confluence space import",
         "version": 1,
-        "heading_path": ["Plan"],
-        "content": "The synthetic launch is Tuesday.",
+        "heading_path": ["Import"],
+        "content": "The full Confluence import is queued as a durable job.",
         "indexed_at": datetime.now(UTC),
         "site_url": "https://synthetic.atlassian.net",
     }
@@ -34,7 +34,9 @@ def main() -> None:
             },
         )
         registration.raise_for_status()
-        response = client.post("/api/chat", json={"question": "When is the synthetic launch?"})
+        response = client.post(
+            "/api/chat", json={"question": "How does an owner start a Confluence import?"}
+        )
         response.raise_for_status()
         result = response.json()
         assert result["status"] == "answered", result

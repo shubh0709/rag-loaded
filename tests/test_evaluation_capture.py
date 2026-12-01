@@ -11,16 +11,17 @@ from app.identity import Identity
 
 def test_answer_captures_exact_selected_context_and_citation(monkeypatch):
     viewer = Identity(uuid4(), uuid4(), "member", "viewer@example.test", "Workspace")
+    question = "How does an owner start a Confluence import?"
     source = {
         "cloud_id": "site-a",
         "page_id": "101",
         "version": 1,
         "chunk_id": "chunk-1",
         "source_start": 0,
-        "source_end": 18,
-        "content": "Launch is Tuesday.",
-        "title": "Launch",
-        "heading_path": [],
+        "source_end": len("The full Confluence import is queued."),
+        "content": "The full Confluence import is queued.",
+        "title": "Confluence space import",
+        "heading_path": ["Import"],
         "indexed_at": datetime.now(UTC),
         "modified_at": None,
         "site_url": "https://a.atlassian.net",
@@ -67,7 +68,9 @@ def test_answer_captures_exact_selected_context_and_citation(monkeypatch):
     monkeypatch.setattr(operations, "get_settings", lambda: settings)
     monkeypatch.setattr(chat, "_conversation", lambda identity, cid: uuid4())
     monkeypatch.setattr(chat, "_questions", lambda identity, cid: [])
-    monkeypatch.setattr(chat, "generate", lambda messages: "Launch is Tuesday [S1].")
+    monkeypatch.setattr(
+        chat, "generate", lambda messages: "The full Confluence import is queued [S1]."
+    )
     monkeypatch.setattr(retrieval, "has_viewer_grant", lambda identity: True)
     monkeypatch.setattr(retrieval, "_candidates", lambda *args: [source])
     monkeypatch.setattr(retrieval, "_viewer_grants", lambda identity: {"site-a": b"grant"})
@@ -83,21 +86,21 @@ def test_answer_captures_exact_selected_context_and_citation(monkeypatch):
     monkeypatch.setattr(chat, "tenant_context", lambda *args: None)
     monkeypatch.setattr(evaluation_capture, "tenant_context", lambda *args: None)
 
-    result = chat.answer(viewer, "When is launch?")
+    result = chat.answer(viewer, question)
     assert result["status"] == "answered"
     payloads = [params[5] for query, params in statements if "evaluation_captures" in query]
     assert len(payloads) == 1
     capture = json.loads(payloads[0])
     assert capture["ranked"][0]["chunk_id"] == "chunk-1"
-    assert capture["selected"][0]["quote"] == "Launch is Tuesday."
+    assert capture["selected"][0]["quote"] == "The full Confluence import is queued."
     assert capture["citations"][0]["source"]["chunk_id"] == "chunk-1"
-    assert "Launch is Tuesday." in capture["model_context"][-1]["content"]
+    assert "The full Confluence import is queued." in capture["model_context"][-1]["content"]
     assert capture["answer"] == result["answer"]
     assert capture["stage_ms"]["total"] >= 0
 
     monkeypatch.setattr(Cursor, "fetchone", lambda self: None)
     before = len([query for query, _ in statements if "INSERT INTO evaluation_captures" in query])
-    assert chat.answer(viewer, "When is launch?")["status"] == "answered"
+    assert chat.answer(viewer, question)["status"] == "answered"
     after = len([query for query, _ in statements if "INSERT INTO evaluation_captures" in query])
     assert after == before
 
@@ -105,4 +108,4 @@ def test_answer_captures_exact_selected_context_and_citation(monkeypatch):
         raise RuntimeError("capture database unavailable")
 
     monkeypatch.setattr(evaluation_capture, "connect", database_unavailable)
-    assert chat.answer(viewer, "When is launch?")["status"] == "answered"
+    assert chat.answer(viewer, question)["status"] == "answered"

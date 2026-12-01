@@ -5,6 +5,7 @@ import subprocess
 import sys
 import time
 from datetime import UTC, datetime
+from typing import Any, cast
 from uuid import uuid4
 
 import httpx
@@ -56,10 +57,10 @@ def test_local_stub_answers_cited_authorized_chat_without_provider_credentials(m
         source = {
             "page_id": "101",
             "cloud_id": "site-a",
-            "title": "Launch",
+            "title": "Confluence space import",
             "version": 1,
-            "heading_path": ["Plan"],
-            "content": "Launch is Tuesday.",
+            "heading_path": ["Import"],
+            "content": "The full Confluence import is queued.",
             "indexed_at": datetime.now(UTC),
             "site_url": "https://a.atlassian.net",
         }
@@ -71,7 +72,9 @@ def test_local_stub_answers_cited_authorized_chat_without_provider_credentials(m
         monkeypatch.setattr(chat.retrieval, "retrieve", lambda identity, q: [source])
         monkeypatch.setattr(chat.retrieval, "visible_pages", lambda identity, pages: pages)
         with TestClient(app) as client:
-            response = client.post("/api/chat", json={"question": "When is launch?"})
+            response = client.post(
+                "/api/chat", json={"question": "How does an owner start a Confluence import?"}
+            )
         assert response.status_code == 200
         result = response.json()
         assert result["status"] == "answered"
@@ -88,7 +91,7 @@ def test_local_stub_answers_cited_authorized_chat_without_provider_credentials(m
 @pytest.mark.parametrize("environment", ["staging", "production"])
 def test_local_stub_configuration_is_rejected_outside_development(environment):
     with pytest.raises(ValueError, match="development-only"):
-        Settings(
+        cast(Any, Settings)(
             _env_file=None,
             app_env=environment,
             debug=False,

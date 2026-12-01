@@ -23,15 +23,15 @@ def _source(page: dict) -> dict:
         cloud_id=page["cloud_id"],
         page_id=page["page_id"],
         version=page["version"],
-        title=f"Page {page['page_id']}",
-        heading_path=[],
+        title=page.get("title", f"Page {page['page_id']}"),
+        heading_path=page.get("heading_path", []),
         content=page["text"],
         source_start=0,
         source_end=len(page["text"]),
         fusion_score=1.0,
         indexed_at=now,
         modified_at=now,
-        site_url="https://synthetic.atlassian.net",
+        site_url=page.get("site_url", "https://synthetic.atlassian.net"),
     )
 
 
@@ -58,9 +58,13 @@ class LocalAdapter:
         viewer = request["fixture_viewer"]
         grants = {tuple(page) for page in state.get(viewer, [])}
         deleted = {tuple(page) for page in state.get("deleted_pages", [])}
+        # Each case supplies the pages that the app's candidate search would
+        # return. Viewer authorization still runs through retrieval.retrieve().
+        candidate_ids = fixture.get("candidates_by_case", {}).get(case_id)
         candidates = [
             _source(page)
             for page in fixture["pages"]
+            if candidate_ids is None or page["page_id"] in candidate_ids
             if (page["cloud_id"], page["page_id"]) not in deleted
         ]
         trace: dict = {"reranker_input": [], "ranked": [], "selected": [], "model_context": None}
@@ -103,7 +107,9 @@ class LocalAdapter:
                     return output
                 # Keep the actual model call inside the same answer execution.
                 with patch.object(chat, "get_settings", return_value=real_settings):
-                    with patch.object(chat, "_eval_usage_hook", lambda value: usage.update(value), create=True):
+                    with patch.object(
+                        chat, "_eval_usage_hook", lambda value: usage.update(value), create=True
+                    ):
                         return real_generate(messages)
             finally:
                 stage_ms["generation"] = (perf_counter() - start) * 1000
