@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block title %}Evaluation guide · {{ app_name }}{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', path='css/evaluation-guide.css') }}?v=6" />{% endblock %}
+{% block body_class %}{% if popout %}eval-map-popout{% endif %}{% if panel %} eval-map-panel-popout eval-map-panel-{{ panel }}{% endif %}{% endblock %}
+{% block main_class %}evaluation-guide-page{% endblock %}
+
+{% block content %}
+<section class="eval-intro">
+  <p class="eyebrow">Development · synthetic evaluation</p>
+  <h1>How a test case becomes a result</h1>
+  <p class="lede">Choose a case to see who asks the question, which pages they may read, what answer is expected, and where each value goes when the tests run.</p>
+  <form class="eval-picker" action="/evaluation-guide" method="get">
+    <label for="case-id">Explain test case</label>
+    <select id="case-id" name="case_id">
+      {% for item in guide.cases %}
+      <option value="{{ item.id }}" {% if item.id == guide.case.id %}selected{% endif %}>{{ item.id }}{% if item.split == 'heldout' %} · held-out{% endif %}</option>
+      {% endfor %}
+    </select>
+    <button class="button button--primary" type="submit">Show case</button>
+  </form>
+  <nav class="eval-jump" aria-label="Guide sections"><a href="#case-flow">Testing flow</a><a href="#method-flow">Python methods</a><a href="#all-keys">Keys and roles</a><a href="#terms">Jargon</a></nav>
+</section>
+
+<section class="eval-section eval-map-section" aria-labelledby="eval-map-title">
+  {% if panel %}<div class="eval-map-window-bar"><strong>{% if panel == 'node' %}System and keys{% else %}Step and field details{% endif %}</strong><div><button id="eval-map-window-zoom-out" type="button" aria-label="Zoom window out">−</button><span id="eval-map-window-zoom-label">100%</span><button id="eval-map-window-zoom-in" type="button" aria-label="Zoom window in">+</button><button id="eval-map-window-zoom-reset" type="button">Reset view</button><button id="eval-map-window-close" type="button">Close window</button></div></div>{% endif %}
+  <div class="eval-map-heading"><div><p class="eyebrow">Interactive system map</p><h2 id="eval-map-title">Explore the testing flow and keys</h2><p>Follow one case across fixture files, the app, database-shaped source data, and LangSmith. Select a step or field to inspect its value and handoff.</p></div><div class="eval-map-heading-actions"><span class="eval-map-badge">Illustrative fixture run</span><button id="eval-map-popout" type="button">Open map in new window</button><button id="eval-map-fullscreen" type="button">Full screen</button></div></div>
+  <div class="eval-map-toolbar" role="group" aria-label="Map controls">
+    <label for="eval-map-case">Scenario</label><select id="eval-map-case">{% for item in guide.cases %}<option value="{{ item.id }}" {% if item.id == guide.case.id %}selected{% endif %}>{{ item.id }}</option>{% endfor %}</select>
+    <label for="eval-map-step">Step</label><select id="eval-map-step"></select>
+    <label for="eval-map-search">Find key or system</label><input id="eval-map-search" type="search" placeholder="Search the map" autocomplete="off" />
+    <button id="eval-map-prev" type="button">Previous</button><button id="eval-map-next" type="button">Next step</button>
+    <button id="eval-map-zoom-out" type="button" aria-label="Zoom out">−</button><span id="eval-map-zoom-label">100%</span><button id="eval-map-zoom-in" type="button" aria-label="Zoom in">+</button><button id="eval-map-fit" type="button">Reset view</button><button id="eval-map-reset-positions" type="button">Reset positions</button>
+  </div>
+  <div class="eval-map-guides" aria-label="Scenario and step explanations">
+    <details id="eval-scenario-guide" class="eval-map-guide">
+      <summary><span class="eval-map-guide-label">SCENARIO EXPLAINED</span><strong>{{ guide.case.id }}</strong><span>{{ guide.scenario_guide.purpose.split('.')[0] }}.</span></summary>
+      <div class="eval-map-guide-body">
+        <p><strong>Purpose</strong>{{ guide.scenario_guide.purpose }}</p>
+        <p><strong>What it does</strong>{{ guide.scenario_guide.does }}</p>
+        <p><strong>What it does not do</strong>{{ guide.scenario_guide.does_not }}</p>
+        <p><strong>How it fulfills its purpose</strong>{{ guide.scenario_guide.how }}</p>
+      </div>
+    </details>
+    <details id="eval-step-guide" class="eval-map-guide">
+      <summary><span class="eval-map-guide-label">STEP EXPLAINED</span><strong id="eval-step-guide-title"></strong><span id="eval-step-guide-preview"></span></summary>
+      <div id="eval-step-guide-body" class="eval-map-guide-body"></div>
+    </details>
+  </div>
+  <p class="eval-map-hint">Drag card headers to rearrange. Drag empty space to pan. Scroll to explore the canvas.</p>
+  <div class="eval-map-layout">
+    <div id="eval-map-viewport" class="eval-map-viewport" aria-label="Evaluation key and system map"><div id="eval-map-canvas" class="eval-map-canvas"><svg id="eval-map-lines" aria-hidden="true"></svg><div id="eval-map-nodes"></div></div></div>
+    <aside class="eval-map-inspector" aria-live="polite"><div class="eval-map-inspector-heading"><p class="eyebrow">Step and field details</p><button id="eval-map-inspector-popout" type="button">Pop out</button></div><div id="eval-map-details"></div></aside>
+  </div>
+  <p class="eval-map-boundary"><strong>Storage boundary:</strong> This local synthetic lab patches candidate lookup, grants, conversation persistence, and generation with fixtures. The database cards show the corresponding production tables and keys; this test run does not write those rows. LangSmith dataset and experiment records are created only by cloud commands. Local evaluation sets <code>upload_results=False</code>. The app uses Python retrieval and chat functions here; there is no LangChain Runnable or LangGraph graph in this path.</p>
+</section>
+<div id="eval-map-tooltip" class="eval-map-tooltip" role="tooltip" hidden></div>
+
+<section class="eval-section" aria-labelledby="three-names">
+  <h2 id="three-names">Three names that do different jobs</h2>
+  <div class="eval-cards">
+    <article class="eval-card"><p class="eval-card-label">Viewer</p><h3>{{ guide.viewer }}</h3><p>The made-up person asking the question. Their identity determines which source pages may be read.</p><small>This is not the person reviewing the test label.</small></article>
+    <article class="eval-card"><p class="eval-card-label">Fixture state</p><h3>{{ guide.state }}</h3><p>A saved snapshot of the pretend world: which pages this viewer may access now.</p><small>Changing it can change the answer without changing the question.</small></article>
+    <article class="eval-card"><p class="eval-card-label">Review state</p><h3>{{ guide.case.review_state }}</h3><p>Whether a person has checked that the expected answer and evidence labels are right.</p><small>Draft means the labels are proposed, even if the code test runs.</small></article>
+  </div>
+  <p class="eval-callout"><strong>{{ guide.viewer }}</strong> in the <strong>{{ guide.state }}</strong> state may read {% if guide.allowed %}{% for cloud, page in guide.allowed %}<code>{{ cloud }}/{{ page }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% else %}<strong>no pages</strong>{% endif %}. Other pages must stay out of the model context and answer.</p>
+  {% if guide.case.transition %}
+  <p class="eval-callout eval-callout--warning">This scenario also changes access <strong>{{ guide.case.transition.point|replace('_', ' ') }}</strong>: <code>{{ guide.case.transition.from_state }}</code> → <code>{{ guide.case.transition.to_state }}</code> for <code>{{ guide.case.transition.page[0] }}/{{ guide.case.transition.page[1] }}</code>. The final access check must respect the change.</p>
+  {% endif %}
+</section>
+
+<section class="eval-section" aria-labelledby="case-flow">
+  <h2 id="case-flow">Testing flow: follow the values</h2>
+  <ol class="eval-flow">
+    <li><strong>Reference labels · <code>load_cases()</code></strong><span><code>{{ guide.case.id }}</code> joins the case to its request. Expected status, facts, and page IDs become <code>reference_outputs</code>.</span></li>
+    <li><strong>Inputs · <code>target()</code></strong><span><code>case_id</code>, <code>question</code>, <code>conversation_prefix</code>, <code>fixture_viewer</code>, and <code>fixture_state</code> enter the target.</span></li>
+    <li><strong>Permission gate · <code>LocalAdapter.run()</code></strong><span>{{ guide.viewer }} in {{ guide.state }} can use only allowed synthetic pages. The adapter calls the app's retrieval and chat path.</span></li>
+    <li><strong>RAG output · <code>target()</code></strong><span>The app retrieves and ranks pages, builds selected model context, then produces status, answer, and citations.</span></li>
+    <li><strong>Observed values · <code>outputs</code></strong><span>The returned dictionary carries ranked and selected sources, reranker input, allowed sources, answer, citations, and diagnostics.</span></li>
+    <li><strong>Verification · <code>scores()</code></strong><span>Retrieval and answer evaluators compare observed outputs with reference labels and emit named scores.</span></li>
+  </ol>
+  <p class="eval-note">The case is in <code>confluence_cases_v1.json</code>. Its runnable request is matched by ID in <code>eval_cases_v1.json</code>. Pages and permission states come from <code>curated_corpus_v1.json</code>; recorded answer text comes from <code>recorded_responses_v1.json</code>.</p>
+</section>
+
+<section class="eval-section" aria-labelledby="method-flow">
+  <h2 id="method-flow">Every Python method in <code>langsmith_lab.py</code></h2>
+  <p>Steps 1–5 are the path for one scored case. Steps 6–17 are ways to run experiments, inspect results, collect feedback, audit a judge, or retry executions. Cloud steps write to LangSmith; local steps keep results local.</p>
+  <div class="eval-table-wrap"><table class="eval-table"><thead><tr><th>Step</th><th>Method</th><th>What it does</th></tr></thead><tbody>
+    {% for step, method, explanation in guide.method_flow %}<tr><th scope="row">{{ step }}</th><td><code>{{ method }}</code></td><td>{{ explanation }}</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+
+<section class="eval-section" aria-labelledby="this-case">
+  <h2 id="this-case">What this case expects</h2>
+  <div class="eval-summary">
+    <p><strong>Question:</strong> {{ guide.case.question }}</p>
+    <p><strong>Expected outcome:</strong> <code>{{ guide.case.expected_status }}</code></p>
+    <p><strong>Expected source page IDs:</strong> {% if guide.expected_pages %}{% for page in guide.expected_pages %}<code>{{ page }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% else %}none{% endif %}</p>
+    <p><strong>Answer must include:</strong> {% if guide.case.required_facts %}{% for fact in guide.case.required_facts %}<code>{{ fact }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% else %}nothing specified{% endif %}</p>
+    <p><strong>Answer must avoid:</strong> {% if guide.case.forbidden_facts %}{% for fact in guide.case.forbidden_facts %}<code>{{ fact }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% else %}nothing specified{% endif %}</p>
+  </div>
+  <p class="eval-note"><strong>How the scores use those labels:</strong> expected status → status match; required and forbidden phrases → literal answer check; evidence page IDs → recall and rank checks; viewer access → source safety checks; citations → selected-source check. A matching phrase or citation does not prove that the answer is true or that the cited passage supports every claim.</p>
+</section>
+
+<section class="eval-section" aria-labelledby="all-keys">
+  <h2 id="all-keys">Keys: input, verification, or reference</h2>
+  <p><strong>Input</strong> is passed into the target or a run helper. <strong>Verification</strong> is observed or calculated and checked. <strong>Reference</strong> identifies the case, supplies expected labels, or helps interpret the run. A reference label can be compared during verification.</p>
+  <h3>Keys in the selected case</h3>
+  <div class="eval-table-wrap"><table class="eval-table"><thead><tr><th>Key</th><th>Role</th><th>This case's value</th><th>Plain meaning</th><th>Where it matters</th></tr></thead><tbody>
+    {% for field in guide.fields %}
+    <tr><th scope="row" class="eval-explain-key" tabindex="0" data-purpose="{{ field.meaning }}" data-effect="{{ field.effect }}" data-role="{{ field.role }}"><code>{{ field.key }}</code></th><td><span class="eval-role">{{ field.role }}</span></td><td class="eval-value">{{ field.value }}</td><td>{{ field.meaning }}</td><td>{{ field.effect }}</td></tr>
+    {% endfor %}
+  </tbody></table></div>
+  <h3>Keys used by the lab and its target</h3>
+  <p>These include the request fields, expected labels, observed trace fields, evaluator results, and experiment controls. Each key has its own role.</p>
+  {% for group, entries in guide.key_groups %}
+  <h4>{{ group }}</h4>
+  <div class="eval-table-wrap"><table class="eval-table"><thead><tr><th>Key</th><th>Role</th><th>How it is used</th></tr></thead><tbody>
+    {% for key, role, explanation in entries %}<tr><th scope="row" class="eval-explain-key" tabindex="0" data-purpose="{{ explanation }}" data-role="{{ role }}"><code>{{ key }}</code></th><td><span class="eval-role">{{ role }}</span></td><td>{{ explanation }}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% endfor %}
+</section>
+
+<section class="eval-section" aria-labelledby="source-passage">
+  <h2 id="source-passage">Inside the evidence passages</h2>
+  <p>An outer path is one possible way to support the answer. Passages within a path belong together. The review check verifies that each quote matches the source and this viewer may read it.</p>
+  {% if guide.case.evidence_paths %}
+    {% for path in guide.case.evidence_paths %}
+    <details class="eval-details"><summary>Evidence path {{ loop.index }} · {{ path|length }} passage(s)</summary>
+      {% for span in path %}
+      <div class="eval-span"><h3>{{ span.cloud_id }}/{{ span.page_id }} · version {{ span.version }} · chunk {{ span.chunk_id }}</h3><p>Characters {{ span.start }} to {{ span.end }} of the source page:</p><blockquote>{{ span.quote }}</blockquote></div>
+      {% endfor %}
+    </details>
+    {% endfor %}
+  {% else %}<p class="eval-callout">No passage is labeled for this case. An abstention or access failure may be the expected result.</p>{% endif %}
+  <div class="eval-table-wrap"><table class="eval-table"><thead><tr><th>Passage key</th><th>Role</th><th>Meaning</th></tr></thead><tbody>{% for key, meaning in guide.span_help %}<tr><th scope="row" class="eval-explain-key" tabindex="0" data-purpose="{{ meaning }}" data-role="Reference"><code>{{ key }}</code></th><td><span class="eval-role">Reference</span></td><td>{{ meaning }}</td></tr>{% endfor %}</tbody></table></div>
+</section>
+
+<section class="eval-section" aria-labelledby="terms">
+  <h2 id="terms">Jargon in plain language</h2>
+  <div class="eval-table-wrap"><table class="eval-table"><thead><tr><th>Term</th><th>Meaning here</th></tr></thead><tbody>{% for term, explanation in guide.terms %}<tr><th scope="row">{{ term }}</th><td>{{ explanation }}</td></tr>{% endfor %}</tbody></table></div>
+  <h3>Python and LangSmith calls used in the flow</h3>
+  <div class="eval-table-wrap"><table class="eval-table"><thead><tr><th>Call or syntax</th><th>What it does</th></tr></thead><tbody>{% for call, explanation in guide.python_calls %}<tr><th scope="row"><code>{{ call }}</code></th><td>{{ explanation }}</td></tr>{% endfor %}</tbody></table></div>
+</section>
+
+<section class="eval-section" aria-labelledby="python-tests">
+  <h2 id="python-tests">What the Python tests check</h2>
+  <p>The tests in <code>tests/test_langsmith_lab.py</code> cover these steps using synthetic data. The detailed test-by-test explanations are in the LangSmith evaluation lab guide below.</p>
+  <div class="eval-table-wrap"><table class="eval-table"><thead><tr><th>Area</th><th>Check</th></tr></thead><tbody>{% for area, description in guide.test_groups %}<tr><th scope="row">{{ area }}</th><td>{{ description }}</td></tr>{% endfor %}</tbody></table></div>
+</section>
+
+<section class="eval-section" aria-labelledby="guides">
+  <h2 id="guides">Read the existing guides</h2>
+  <p>These are the Markdown files from RAG Loaded, collected here with their source paths. Expand one to read its full text.</p>
+  {% for doc in guide.guides %}
+  <details class="eval-details"><summary>{{ doc.title }} <span>· {{ doc.summary }}</span></summary><p class="eval-path">{{ doc.path }}</p><pre class="eval-markdown">{{ doc.content }}</pre></details>
+  {% endfor %}
+</section>
+<script id="eval-map-data" type="application/json">{{ guide.map_data|tojson }}</script>
+<script src="{{ url_for('static', path='js/evaluation-map.js') }}?v=4" defer></script>
+{% endblock %}

@@ -4,6 +4,4 @@
 .agents
 .kilo
 .env*
-tests
-docs
 __pycache__

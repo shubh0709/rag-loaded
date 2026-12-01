@@ -5,6 +5,7 @@ from fastapi.templating import Jinja2Templates
 from app.config import get_settings
 from app.design_details import DETAILS
 from app.design_examples import EXAMPLES
+from app.evaluation_guide import load_guide
 from app.identity import browser_identity, set_session_cookie
 
 router = APIRouter(tags=["pages"])
@@ -128,6 +129,38 @@ def design_page(request: Request) -> HTMLResponse | RedirectResponse:
             "details": DETAILS,
             "examples": EXAMPLES,
         },
+        headers={"Cache-Control": "no-store"},
+    )
+    if token:
+        set_session_cookie(response, token)
+    return response
+
+
+@router.get("/evaluation-guide", include_in_schema=False, response_model=None)
+def evaluation_guide_page(
+    request: Request, case_id: str | None = None, popout: bool = False,
+    panel: str | None = None, node: str | None = None,
+) -> HTMLResponse | RedirectResponse:
+    """Explain local synthetic cases alongside the app that they exercise."""
+    if settings.app_env != "development":
+        raise HTTPException(status_code=404, detail="Not found")
+    map_nodes = {"labels", "requests", "corpus", "response", "example", "target", "dbsource", "runtime", "dbchat", "outputs", "scores", "langsmith"}
+    if panel not in (None, "inspector", "node") or (panel and not popout) or (panel == "node" and node not in map_nodes):
+        raise HTTPException(status_code=404, detail="Unknown evaluation window")
+    try:
+        identity, token = browser_identity(request)
+    except HTTPException:
+        return RedirectResponse("/login", status_code=303)
+    try:
+        guide = load_guide(case_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Unknown evaluation case") from exc
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail="Evaluation guide files unavailable") from exc
+    response = templates.TemplateResponse(
+        request=request,
+        name="evaluation_guide.html",
+        context={"app_name": settings.app_name, "identity": identity, "guide": guide, "popout": popout, "panel": panel, "node": node},
         headers={"Cache-Control": "no-store"},
     )
     if token:

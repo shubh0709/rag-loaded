@@ -6,6 +6,9 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt \
     && useradd --system --create-home --uid 10001 app
 COPY app ./app
+COPY tests/fixtures ./tests/fixtures
+COPY docs ./docs
+COPY README.md LANGSMITH_README.md ./
 COPY migrations ./migrations
 COPY scripts/chat_smoke.py ./scripts/chat_smoke.py
 USER app

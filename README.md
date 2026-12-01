@@ -171,4 +171,10 @@ first identity slice; the external identity provider remains a deployment decisi
 
 ### LangSmith evaluation learning lab
 
+In the development app, open **Testing flow & keys** in the top navigation (or `/evaluation-guide`) to follow any synthetic case from its keys through permissions, the RAG path, and the scores. The page also collects the local Markdown guides.
+
+For the commands and LangSmith UI workflow, start with [the short LangSmith README](LANGSMITH_README.md).
+
 See [the evaluation lab](docs/langsmith-evaluation-lab.md) for executable synthetic RAG tests, a local LangSmith experiment, and a production keep/conditional verdict for each evaluation technique and tutorial.
+
+To check provenance in the Confluence chunks already indexed in your configured Postgres database, use the optional read-only [database test](docs/langsmith-evaluation-lab.md#using-indexed-confluence-data-in-postgres). It does not upload database content to LangSmith or score answer correctness.
