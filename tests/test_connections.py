@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from app.config import get_settings
 from app.connections import ConnectionAccessLogFilter
 from app.main import app
+from tests.db_rows import required_row
 
 
 def test_oauth_query_values_are_absent_from_access_log():
@@ -160,20 +161,20 @@ def test_confluence_oauth_selects_site_and_rejects_invalid_grants(monkeypatch, r
         assert "refresh-1" not in str(client.get("/api/connections").json())
         with psycopg.connect(os.environ["DATABASE_URL"]) as conn, conn.cursor() as cur:
             cur.execute("SELECT refresh_cipher FROM connections WHERE id = %s", (connection["id"],))
-            stored = cur.fetchone()[0]
+            stored = required_row(cur)[0]
             assert b"refresh-1" not in stored
         assert client.post(f"/api/connections/{connection['id']}/refresh").status_code == 200
         assert b"refresh-1" in requests[-2].content
         with psycopg.connect(os.environ["DATABASE_URL"]) as conn, conn.cursor() as cur:
             cur.execute("SELECT refresh_cipher FROM connections WHERE id = %s", (connection["id"],))
-            rotated = cur.fetchone()[0]
+            rotated = required_row(cur)[0]
             assert stored != rotated and b"refresh-2" not in rotated
         granted_scopes.clear()
         assert client.post(f"/api/connections/{connection['id']}/refresh").status_code == 400
         assert client.get("/api/connections").json()[0]["grant_status"] == "invalid"
         with psycopg.connect(os.environ["DATABASE_URL"]) as conn, conn.cursor() as cur:
             cur.execute("SELECT refresh_cipher FROM connections WHERE id = %s", (connection["id"],))
-            assert cur.fetchone()[0] != rotated
+            assert required_row(cur)[0] != rotated
         assert client.delete(f"/api/connections/{connection['id']}").status_code == 204
         assert client.get("/api/connections").json() == []
 

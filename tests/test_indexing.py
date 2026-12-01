@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.indexing import index_page, prepare_page
 from app.main import app
+from tests.db_rows import required_row
 
 
 def test_storage_page_keeps_structure_and_chunk_offsets():
@@ -77,7 +78,7 @@ def test_version_switch_is_atomic_and_only_active_chunks_are_searchable(monkeypa
             cur.execute(
                 "SELECT workspace_id, user_id FROM sessions ORDER BY expires_at DESC LIMIT 1"
             )
-            tenant_id, user_id = cur.fetchone()
+            tenant_id, user_id = required_row(cur)
             connection_id = uuid4()
             cur.execute(
                 """INSERT INTO connections
@@ -153,7 +154,7 @@ def test_version_switch_is_atomic_and_only_active_chunks_are_searchable(monkeypa
                     search_vector @@ plainto_tsquery('english', 'obsoleteword')""",
                     (tenant_id,),
                 )
-                assert reader.fetchone()[0] == 0
+                assert required_row(reader)[0] == 0
                 reader.execute("""SELECT indexname, indexdef FROM pg_indexes
                     WHERE indexname IN ('active_chunks_fts', 'active_chunks_vector')""")
                 assert len([row for row in reader.fetchall() if "WHERE active" in row[1]]) == 2

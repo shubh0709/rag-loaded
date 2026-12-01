@@ -31,6 +31,8 @@ def create_note(identity: Identity, payload: NoteCreate) -> Note:
             (identity.workspace_id, payload.title, payload.body),
         )
         row = cur.fetchone()
+        if row is None:
+            raise RuntimeError("Note insert did not return a row")
         return Note(id=row[0], title=row[1], body=row[2], created_at=row[3])
 
 

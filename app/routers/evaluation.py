@@ -95,8 +95,11 @@ def run_case(payload: EvaluationRequest, authorization: str | None = Header(defa
                     settings.eval_input_usd_per_million, settings.eval_output_usd_per_million
                 ) / 1_000_000
                 if (_real_spent_usd + worst_request_usd > settings.eval_real_max_cost_usd
-                    or worst_request_usd > payload.remaining_cost_usd):
-                    raise HTTPException(status_code=429, detail="Real evaluation cost limit reached")
+                    or (payload.remaining_cost_usd is not None
+                        and worst_request_usd > payload.remaining_cost_usd)):
+                    raise HTTPException(
+                        status_code=429, detail="Real evaluation cost limit reached"
+                    )
                 _real_requests += 1
             response = LocalAdapter().run(
                 request, fixture, recorded,

@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from app import connections, imports
 from app.config import get_settings
 from app.main import app
+from tests.db_rows import required_row
 
 
 @pytest.mark.skipif(not os.getenv("DATABASE_URL"), reason="Postgres integration")
@@ -85,7 +86,7 @@ def test_edit_move_delete_restriction_and_revocation_reconcile(monkeypatch):
             cur.execute(
                 "SELECT workspace_id, user_id FROM sessions ORDER BY expires_at DESC LIMIT 1"
             )
-            tenant_id, user_id = cur.fetchone()
+            tenant_id, user_id = required_row(cur)
             connection_id = uuid4()
             vault = connections.cipher()
             cur.execute(
@@ -158,13 +159,13 @@ def test_edit_move_delete_restriction_and_revocation_reconcile(monkeypatch):
             cur.execute(
                 "SELECT count(*) FROM document_chunks WHERE tenant_id = %s AND active", (tenant_id,)
             )
-            assert cur.fetchone()[0] == 2
+            assert required_row(cur)[0] == 2
             cur.execute(
                 """SELECT count(*) FROM document_chunks WHERE tenant_id = %s
                 AND content IN ('deletedword', 'restrictedword')""",
                 (tenant_id,),
             )
-            assert cur.fetchone()[0] == 0
+            assert required_row(cur)[0] == 0
             cur.execute(
                 """SELECT page_id FROM removed_pages WHERE connection_id = %s
                 ORDER BY page_id""",
@@ -199,7 +200,7 @@ def test_edit_move_delete_restriction_and_revocation_reconcile(monkeypatch):
             cur.execute(
                 "SELECT count(*) FROM document_chunks WHERE tenant_id = %s AND active", (tenant_id,)
             )
-            assert cur.fetchone()[0] == 0
+            assert required_row(cur)[0] == 0
 
         monkeypatch.setattr(
             connections,

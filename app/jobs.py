@@ -3,6 +3,7 @@
 import argparse
 import time
 from pathlib import Path
+from typing import LiteralString, cast
 from uuid import UUID, uuid4
 
 from psycopg import sql
@@ -41,7 +42,8 @@ def migrate() -> None:
             migration = MIGRATIONS / f"{version:04d}_{name}.sql"
             for statement in migration.read_text().split(";"):
                 if statement.strip():
-                    cur.execute(statement)
+                    # Statements come only from bundled migration files.
+                    cur.execute(sql.SQL(cast(LiteralString, statement)))
             cur.execute("INSERT INTO schema_migrations (version) VALUES (%s)", (version,))
         app_url = get_settings().app_database_url
         if app_url:
@@ -64,7 +66,10 @@ def enqueue_probe(tenant_id: UUID, job_key: str) -> UUID:
                RETURNING id""",
             (job_id, tenant_id, job_key),
         )
-        return cur.fetchone()[0]
+        row = cur.fetchone()
+        if row is None:
+            raise RuntimeError("Job enqueue did not return an ID")
+        return row[0]
 
 
 def claim(job_id: UUID | None = None) -> tuple[UUID, int, str] | None:

@@ -51,7 +51,8 @@ def main() -> None:
     grant_failures = sum(item["stage"] == "viewer_grant_unavailable" for item in events)
     if requests and errors / len(requests) > 0.01:
         alerts.append("http_5xx_ratio_gt_1_percent")
-    if chat and percentile(chat, 0.95) > 15000:
+    chat_p95 = percentile(chat, 0.95)
+    if chat_p95 is not None and chat_p95 > 15000:
         alerts.append("chat_p95_gt_15_seconds")
     if any(item["stage"] == "model_cost_cap" for item in events):
         alerts.append("model_cost_cap_blocked")

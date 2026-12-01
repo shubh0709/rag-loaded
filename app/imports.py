@@ -308,11 +308,17 @@ def process_claimed(run_id: UUID, attempt: int) -> None:
                     WHERE u.id = %s AND w.id = %s""",
                     (user_id, tenant_id),
                 )
-                email, name = cur.fetchone()
+                row = cur.fetchone()
+                if row is None:
+                    raise RuntimeError("Import owner was not found")
+                email, name = row
             connections.refresh(Identity(user_id, tenant_id, "owner", email, name), connection_id)
             with connect(admin=True) as conn, conn.cursor() as cur:
                 cur.execute("SELECT access_cipher FROM connections WHERE id = %s", (connection_id,))
-                encrypted = cur.fetchone()[0]
+                row = cur.fetchone()
+                if row is None:
+                    raise RuntimeError("Connection token was not found")
+                encrypted = row[0]
         token = connections.cipher().decrypt(encrypted).decode()
         response = _get(cloud_id, token, f"/spaces/{spaces[index]}/pages", cursor)
         if response.status_code in (401, 403):
@@ -430,7 +436,8 @@ def process_claimed(run_id: UUID, attempt: int) -> None:
                        AND connection_id = %s AND page_id = %s""",
                     (tenant_id, connection_id, page_id),
                 )
-                if cur.fetchone()[0] == version:
+                row = cur.fetchone()
+                if row is not None and row[0] == version:
                     with operations.span("page_index", chunk_count=len(prepared.chunks)):
                         indexing.index_page(
                             cur, tenant_id, connection_id, page_id, version, title, prepared
@@ -456,7 +463,10 @@ def process_claimed(run_id: UUID, attempt: int) -> None:
             FROM import_page_outcomes WHERE run_id = %s""",
             (run_id,),
         )
-        imported, failed = cur.fetchone()
+        row = cur.fetchone()
+        if row is None:
+            raise RuntimeError("Import outcome counts were not returned")
+        imported, failed = row
         next_index = index if next_cursor else index + 1
         complete = next_index >= len(spaces)
         state = ("partial" if failed else "completed") if complete else "pending"

@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from tests.db_rows import required_row
 
 
 @pytest.mark.skipif(not os.getenv("DATABASE_URL"), reason="Postgres integration")
@@ -89,7 +90,7 @@ def test_owner_starts_paginated_import_and_sees_progress(monkeypatch, caplog):
             cur.execute(
                 "SELECT workspace_id, user_id FROM sessions ORDER BY expires_at DESC LIMIT 1"
             )
-            tenant_id, user_id = cur.fetchone()
+            tenant_id, user_id = required_row(cur)
             vault = connections.cipher()
             cur.execute(
                 """INSERT INTO connections
@@ -152,7 +153,9 @@ def test_owner_starts_paginated_import_and_sees_progress(monkeypatch, caplog):
         halfway = client.get(f"/api/imports/{run_id}").json()
         assert halfway["pages_imported"] == 1
         assert halfway["status"] == "pending"
-        stale_job, stale_attempt, kind = imports.jobs.claim(UUID(run_id))
+        claimed = imports.jobs.claim(UUID(run_id))
+        assert claimed is not None
+        stale_job, stale_attempt, kind = claimed
         assert kind == "confluence_import"
         with psycopg.connect(os.environ["DATABASE_URL"]) as conn, conn.cursor() as cur:
             cur.execute(
@@ -170,7 +173,7 @@ def test_owner_starts_paginated_import_and_sees_progress(monkeypatch, caplog):
         )
         with psycopg.connect(os.environ["DATABASE_URL"]) as conn, conn.cursor() as cur:
             cur.execute("SELECT available_at > now() FROM jobs WHERE id = %s", (run_id,))
-            assert cur.fetchone()[0]
+            assert required_row(cur)[0]
             cur.execute("UPDATE jobs SET available_at = now() WHERE id = %s", (run_id,))
         # A new worker invocation resumes from the stored cursor.
         imports.process_next(UUID(run_id))
@@ -182,25 +185,25 @@ def test_owner_starts_paginated_import_and_sees_progress(monkeypatch, caplog):
             cur.execute(
                 "SELECT count(*) FROM imported_pages WHERE connection_id = %s", (connection_id,)
             )
-            assert cur.fetchone()[0] == 2
+            assert required_row(cur)[0] == 2
             cur.execute(
                 """SELECT source_modified_at FROM imported_pages
                    WHERE connection_id = %s AND page_id = '1'""",
                 (connection_id,),
             )
-            assert cur.fetchone()[0].isoformat() == "2026-10-31T12:00:00+00:00"
+            assert required_row(cur)[0].isoformat() == "2026-10-31T12:00:00+00:00"
             cur.execute(
                 """SELECT count(*) FROM document_versions
                    WHERE connection_id = %s AND active""",
                 (connection_id,),
             )
-            assert cur.fetchone()[0] == 2
+            assert required_row(cur)[0] == 2
             cur.execute(
                 """SELECT count(*) FROM document_chunks
                    WHERE tenant_id = %s AND active""",
                 (tenant_id,),
             )
-            assert cur.fetchone()[0] == 2
+            assert required_row(cur)[0] == 2
         again = client.post(
             "/api/imports", json={"connection_id": connection_id, "space_ids": ["10"]}
         )
@@ -224,12 +227,12 @@ def test_owner_starts_paginated_import_and_sees_progress(monkeypatch, caplog):
             cur.execute(
                 "SELECT count(*) FROM imported_pages WHERE connection_id = %s", (connection_id,)
             )
-            assert cur.fetchone()[0] == 2
+            assert required_row(cur)[0] == 2
             cur.execute(
                 """SELECT count(*) FROM document_versions WHERE connection_id = %s""",
                 (connection_id,),
             )
-            assert cur.fetchone()[0] == 2
+            assert required_row(cur)[0] == 2
         third = client.post(
             "/api/imports", json={"connection_id": connection_id, "space_ids": ["10"]}
         )
@@ -237,4 +240,4 @@ def test_owner_starts_paginated_import_and_sees_progress(monkeypatch, caplog):
         assert client.delete(f"/api/connections/{connection_id}").status_code == 204
         with psycopg.connect(os.environ["DATABASE_URL"]) as conn, conn.cursor() as cur:
             cur.execute("SELECT status FROM jobs WHERE id = %s", (third.json()["id"],))
-            assert cur.fetchone()[0] == "done"
+            assert required_row(cur)[0] == "done"

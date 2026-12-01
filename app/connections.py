@@ -50,13 +50,11 @@ def http_client() -> httpx.Client:
 
 def oauth_settings():
     settings = get_settings()
-    if not all(
-        (
-            settings.atlassian_client_id,
-            settings.atlassian_client_secret,
-            settings.atlassian_redirect_uri,
-            settings.app_secret_key,
-        )
+    if not (
+        settings.atlassian_client_id
+        and settings.atlassian_client_secret
+        and settings.atlassian_redirect_uri
+        and settings.app_secret_key
     ):
         raise HTTPException(503, "Atlassian connection is not configured")
     if len(settings.app_secret_key) < 32:
@@ -69,7 +67,10 @@ def oauth_settings():
 
 
 def cipher() -> Fernet:
-    secret = oauth_settings().app_secret_key.encode()
+    configured_secret = oauth_settings().app_secret_key
+    if configured_secret is None:
+        raise HTTPException(503, "Atlassian token key is not configured")
+    secret = configured_secret.encode()
     return Fernet(base64.urlsafe_b64encode(hashlib.sha256(secret).digest()))
 
 
@@ -292,7 +293,10 @@ def select(identity: Identity, selection: str, cloud_id: str) -> dict:
                 access_expires_at,
             ),
         )
-        connection_id = cur.fetchone()[0]
+        row = cur.fetchone()
+        if row is None:
+            raise RuntimeError("Connection upsert did not return an ID")
+        connection_id = row[0]
         cur.execute(
             "DELETE FROM oauth_attempts WHERE selection_hash = %s", (token_hash(selection),)
         )

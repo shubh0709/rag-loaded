@@ -114,7 +114,10 @@ def read_table(
             ),
             filter_params,
         )
-        total = cur.fetchone()[0]
+        row = cur.fetchone()
+        if row is None:
+            raise RuntimeError("Table count was not returned")
+        total = row[0]
         cur.execute(
             sql.SQL(
                 "SELECT row_to_json(t) FROM "

@@ -58,7 +58,7 @@ def _candidates(identity: Identity, query: str, cloud_ids: list[str] | None) -> 
         AND s.tenant_id = %s AND s.product = 'confluence' AND s.grant_status = 'active'
         AND NOT EXISTS (SELECT 1 FROM removed_pages r WHERE r.tenant_id = c.tenant_id
             AND r.connection_id = v.connection_id AND r.page_id = v.page_id)"""
-    params = [identity.workspace_id] * 3
+    params: list[object] = [identity.workspace_id] * 3
     if cloud_ids is not None:
         where += " AND s.cloud_id = ANY(%s)"
         params.append(cloud_ids)
